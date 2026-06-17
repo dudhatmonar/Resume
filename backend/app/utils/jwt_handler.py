@@ -1,4 +1,4 @@
-from jose import jwt
+from jose import jwt, JWTError
 from datetime import datetime, timedelta
 import os
 
@@ -11,14 +11,24 @@ def create_access_token(data: dict):
 
     expire = datetime.utcnow() + timedelta(hours=24)
 
-    payload.update({
-        "exp": expire
-    })
+    payload.update({"exp": expire})
 
-    token = jwt.encode(
+    return jwt.encode(
         payload,
         SECRET_KEY,
         algorithm=ALGORITHM
     )
 
-    return token
+def decode_token(token: str):
+
+    try:
+        payload = jwt.decode(
+            token,
+            SECRET_KEY,
+            algorithms=[ALGORITHM]
+        )
+
+        return payload
+
+    except JWTError:
+        return None
