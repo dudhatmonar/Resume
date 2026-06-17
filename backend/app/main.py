@@ -3,6 +3,7 @@ from app.routes import auth
 from app.routes import test
 from app.routes import jobs
 from fastapi.middleware.cors import CORSMiddleware
+from app.routes import resumes
 
 
 app = FastAPI()
@@ -10,6 +11,7 @@ app.include_router(test.router)
 
 app.include_router(auth.router)
 app.include_router(jobs.router)
+app.include_router(resumes.router)
 # app.include_router(test.router)
 
 app.add_middleware(
