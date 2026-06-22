@@ -67,7 +67,7 @@ async def upload_resume(
 
     skills = extract_skills(text)        
 
-    save_resume({
+    saved_resume = save_resume({
     "file_url": file.filename,
     "extracted_text": text,
     "candidate_name": candidate_name,
@@ -76,8 +76,15 @@ async def upload_resume(
     "skills": skills
 })
 
+    resume_id = saved_resume[0]['id'] if saved_resume else None
+
     return {
         "message": "Resume Uploaded",
+        "resume_id": resume_id,
+        "candidate_name": candidate_name,
+        "email": email,
+        "phone": phone,
+        "skills": skills if skills else [],
         "characters": len(text)
     }
 

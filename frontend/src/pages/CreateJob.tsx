@@ -1,5 +1,7 @@
 import { useState } from "react";
 import api from "../api/axios";
+import "./Auth.css";
+
 
 function CreateJob() {
 
@@ -23,55 +25,71 @@ function CreateJob() {
   };
 
   return (
-    <div>
+  <div className="create-job-page">
 
-      <h1>Create Job</h1>
+    <div className="page-header">
+      <h1>Create New Job</h1>
+      <p>
+        Add a new position for AI-powered candidate screening
+      </p>
+    </div>
 
-      <input
-        placeholder="Title"
-        onChange={(e)=>setTitle(e.target.value)}
-      />
+    <div className="job-form-grid">
 
-      <br /><br />
+      <div className="form-section">
+        <h3>Job Details</h3>
 
-      <textarea
-        placeholder="Description"
-        onChange={(e)=>setDescription(e.target.value)}
-      />
+        <input
+          className="job-input"
+          placeholder="Job Title"
+          onChange={(e)=>setTitle(e.target.value)}
+        />
 
-      <br /><br />
+        <textarea
+          className="job-textarea"
+          placeholder="Job Description"
+          onChange={(e)=>setDescription(e.target.value)}
+        />
+      </div>
 
-      <input
-        placeholder="Python,FastAPI,React"
-        onChange={(e)=>setSkills(e.target.value)}
-      />
+      <div className="form-section">
+        <h3>Requirements</h3>
 
-      <br /><br />
+        <input
+          className="job-input"
+          placeholder="Python, React, FastAPI"
+          onChange={(e)=>setSkills(e.target.value)}
+        />
 
-      <input
-        type="number"
-        onChange={(e)=>
-          setExperience(
-            Number(e.target.value)
-          )
-        }
-      />
+        <input
+          className="job-input"
+          type="number"
+          placeholder="Experience (Years)"
+          onChange={(e)=>
+            setExperience(Number(e.target.value))
+          }
+        />
 
-      <br /><br />
-
-      <input
-        placeholder="Location"
-        onChange={(e)=>setLocation(e.target.value)}
-      />
-
-      <br /><br />
-
-      <button onClick={createJob}>
-        Create
-      </button>
+        <input
+          className="job-input"
+          placeholder="Location"
+          onChange={(e)=>setLocation(e.target.value)}
+        />
+      </div>
 
     </div>
-  );
+
+    <div className="btn-wrapper">
+      <button
+        className="create-btn"
+        onClick={createJob}
+      >
+        Create Job
+      </button>
+    </div>
+
+  </div>
+);
 }
 
 export default CreateJob;
