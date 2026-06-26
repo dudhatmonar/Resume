@@ -1,25 +1,208 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useJobs } from '../../context/JobsContext';
-import { useMatching } from '../../context/MatchingContext';
-import Loading from '../../components/shared/Loading';
+import { useMatching, useATS } from '../../context/MatchingContext';
 import ErrorMessage from '../../components/shared/ErrorMessage';
 import ScoreBar from '../../components/shared/ScoreBar';
-import SkillBadge from '../../components/shared/SkillBadge';
 import Toast from '../../components/shared/Toast';
-import type { ExtractedData } from '../../types';
+import type { ExtractedData, MatchResult } from '../../types';
+import { API_BASE_URL } from '../../api/axios';
 
 export default function MatchingPage() {
   const { jobs, fetchJobs } = useJobs();
-  const { matchResults, loading, error, matchCandidates, clearResults, clearError } = useMatching();
+  const { matchResults, loading, error, matchCandidates, clearError } = useMatching();
+  const { updateStatus } = useATS();
+
+  // Selection States
   const [selectedJobId, setSelectedJobId] = useState('');
   const [allCandidates, setAllCandidates] = useState<ExtractedData[]>([]);
   const [selectedCandidates, setSelectedCandidates] = useState<ExtractedData[]>([]);
+
+  // Selection List Search Query
+  const [selectionSearchQuery, setSelectionSearchQuery] = useState('');
+
+  // Toast Notification State
   const [showToast, setShowToast] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
 
+  // Advanced Scoring & Insights States
+  const [skillWeights, setSkillWeights] = useState<Record<string, number>>({});
+  const [expandedInsights, setExpandedInsights] = useState<Record<string, boolean>>({});
+  const [compareCandidates, setCompareCandidates] = useState<string[]>([]);
+  const [showComparisonModal, setShowComparisonModal] = useState(false);
+
+  // Results Filtering States
+  const [resultsSearchQuery, setResultsSearchQuery] = useState('');
+  const [minScoreThreshold, setMinScoreThreshold] = useState(0);
+  const [selectedTierFilter, setSelectedTierFilter] = useState<'All' | 'Top' | 'Strong' | 'Potential'>('All');
+
+  const selectedJob = jobs.find((j) => j.id === selectedJobId);
+
+  // Initialize weights for selected job
+  useEffect(() => {
+    if (selectedJob) {
+      const initialWeights: Record<string, number> = {};
+      selectedJob.required_skills.forEach((skill) => {
+        initialWeights[skill.toLowerCase()] = 3; // Default is Must-Have
+      });
+      setSkillWeights(initialWeights);
+    }
+  }, [selectedJobId, selectedJob]);
+
+  // Recalculate match results dynamically based on skillWeights state
+  const weightedMatchResults = useMemo(() => {
+    if (!selectedJob) return matchResults;
+
+    return matchResults.map((result) => {
+      let totalWeight = 0;
+      let matchedWeight = 0;
+
+      selectedJob.required_skills.forEach((skill) => {
+        const skillKey = skill.toLowerCase();
+        const weight = skillWeights[skillKey] ?? 3;
+        totalWeight += weight;
+
+        const isMatched = result.matched_skills.some(
+          (s) => s.toLowerCase() === skillKey
+        );
+        if (isMatched) {
+          matchedWeight += weight;
+        }
+      });
+
+      const weightedScore = totalWeight > 0 ? (matchedWeight / totalWeight) * 100 : 0;
+
+      return {
+        ...result,
+        match_score: Math.round(weightedScore * 100) / 100
+      };
+    }).sort((a, b) => b.match_score - a.match_score);
+  }, [matchResults, skillWeights, selectedJob]);
+
+  // Filter candidates list on selection list
+  const filteredSelectionCandidates = useMemo(() => {
+    if (!selectionSearchQuery.trim()) return allCandidates;
+    const query = selectionSearchQuery.toLowerCase();
+    return allCandidates.filter(
+      (c) => c.candidate_name.toLowerCase().includes(query) ||
+        c.email.toLowerCase().includes(query) ||
+        c.skills.some((s) => s.toLowerCase().includes(query))
+    );
+  }, [allCandidates, selectionSearchQuery]);
+
+  // Filter match results dynamically in UI
+  const finalFilteredResults = useMemo(() => {
+    return weightedMatchResults.filter((result) => {
+      // 1. Min Score Filter
+      if (result.match_score < minScoreThreshold) return false;
+
+      // 2. Search query filter
+      if (resultsSearchQuery.trim()) {
+        const query = resultsSearchQuery.toLowerCase();
+        const matchesName = result.candidate_name.toLowerCase().includes(query);
+        const matchesSkills = result.matched_skills.some(s => s.toLowerCase().includes(query)) ||
+          result.missing_skills.some(s => s.toLowerCase().includes(query));
+        if (!matchesName && !matchesSkills) return false;
+      }
+
+      // 3. Tier Filter
+      if (selectedTierFilter === 'Top' && result.match_score < 80) return false;
+      if (selectedTierFilter === 'Strong' && (result.match_score < 50 || result.match_score >= 80)) return false;
+      if (selectedTierFilter === 'Potential' && result.match_score >= 50) return false;
+
+      return true;
+    });
+  }, [weightedMatchResults, minScoreThreshold, resultsSearchQuery, selectedTierFilter]);
+
+  // Calculate counts for each tier
+  const tierCounts = useMemo(() => {
+    const counts = { All: weightedMatchResults.length, Top: 0, Strong: 0, Potential: 0 };
+    weightedMatchResults.forEach((r) => {
+      if (r.match_score >= 80) counts.Top++;
+      else if (r.match_score >= 50) counts.Strong++;
+      else counts.Potential++;
+    });
+    return counts;
+  }, [weightedMatchResults]);
+
+  const getCandidateStatus = (resumeId: string): string => {
+    const savedPipeline = localStorage.getItem('pipeline');
+    if (savedPipeline) {
+      try {
+        const pipeline = JSON.parse(savedPipeline);
+        for (const stage of Object.keys(pipeline)) {
+          const found = pipeline[stage].find((c: any) => c.resume_id === resumeId || c.id === resumeId);
+          if (found) return stage;
+        }
+      } catch (err) {
+        console.error(err);
+      }
+    }
+    return 'Applied';
+  };
+
+  const handleStatusUpdate = async (resumeId: string, newStatus: any) => {
+    try {
+      await updateStatus(resumeId, newStatus);
+
+      const savedPipeline = localStorage.getItem('pipeline');
+      let pipeline = savedPipeline ? JSON.parse(savedPipeline) : {
+        Applied: [], Screening: [], Shortlisted: [], Interview: [], Selected: [], Rejected: []
+      };
+
+      let candidateObj: any = null;
+      for (const stage of Object.keys(pipeline)) {
+        const idx = pipeline[stage].findIndex((c: any) => c.resume_id === resumeId || c.id === resumeId);
+        if (idx !== -1) {
+          candidateObj = pipeline[stage][idx];
+          pipeline[stage].splice(idx, 1);
+          break;
+        }
+      }
+
+      if (!candidateObj) {
+        const savedCandidates = localStorage.getItem('candidates');
+        if (savedCandidates) {
+          const candidates = JSON.parse(savedCandidates);
+          const found = candidates.find((c: any) => c.resume_id === resumeId);
+          if (found) {
+            candidateObj = {
+              ...found,
+              id: resumeId,
+              status: newStatus
+            };
+          }
+        }
+      }
+
+      if (candidateObj) {
+        candidateObj.status = newStatus;
+        pipeline[newStatus] = pipeline[newStatus] || [];
+        pipeline[newStatus].push(candidateObj);
+      } else {
+        const matchRes = matchResults.find(r => r.resume_id === resumeId);
+        pipeline[newStatus] = pipeline[newStatus] || [];
+        pipeline[newStatus].push({
+          resume_id: resumeId,
+          id: resumeId,
+          candidate_name: matchRes?.candidate_name || 'Candidate',
+          status: newStatus
+        });
+      }
+
+      localStorage.setItem('pipeline', JSON.stringify(pipeline));
+      setToastMessage('Status updated successfully!');
+      setShowToast(true);
+      window.dispatchEvent(new CustomEvent('pipelineUpdated', { detail: pipeline }));
+    } catch (err) {
+      console.error('Failed to update status:', err);
+      setToastMessage('Failed to update status');
+      setShowToast(true);
+    }
+  };
+
   useEffect(() => {
     fetchJobs();
-    
+
     // Load candidates from localStorage
     const saved = localStorage.getItem('candidates');
     if (saved) {
@@ -37,12 +220,29 @@ export default function MatchingPage() {
         console.error('Failed to parse selected candidate', err);
       }
     }
+
+    // Check if multiple candidates were passed from ResumesPage
+    const selectedPlural = sessionStorage.getItem('selectedCandidates');
+    if (selectedPlural) {
+      try {
+        const candidatesList = JSON.parse(selectedPlural);
+        setSelectedCandidates(candidatesList);
+        sessionStorage.removeItem('selectedCandidates');
+      } catch (err) {
+        console.error('Failed to parse selected candidates list', err);
+      }
+    }
+
+    // Check if a job ID was passed from JobsPage
+    const selectedJobIdStr = sessionStorage.getItem('selectedJobId');
+    if (selectedJobIdStr) {
+      setSelectedJobId(selectedJobIdStr);
+      sessionStorage.removeItem('selectedJobId');
+    }
   }, []);
 
-  // Handle when new candidates are uploaded
   useEffect(() => {
     const handleCandidateUploaded = () => {
-      // Reload candidates from localStorage
       const saved = localStorage.getItem('candidates');
       if (saved) {
         setAllCandidates(JSON.parse(saved));
@@ -62,9 +262,6 @@ export default function MatchingPage() {
     }
   };
 
-  const handleRemoveCandidate = (candidateName: string) => {
-    setSelectedCandidates(selectedCandidates.filter((c) => c.candidate_name !== candidateName));
-  };
 
   const handleRunMatching = async () => {
     clearError();
@@ -81,192 +278,796 @@ export default function MatchingPage() {
       return;
     }
 
-    // Extract resume IDs for the matching service
     const candidateIds = selectedCandidates
       .map((c) => c.resume_id)
       .filter((id) => id !== undefined) as string[];
-    
+
     if (candidateIds.length === 0) {
       setToastMessage('Selected candidates do not have resume IDs. Please re-upload resumes.');
       setShowToast(true);
       return;
     }
-    
+
     await matchCandidates(selectedJobId, candidateIds);
     setToastMessage(`Matched ${selectedCandidates.length} candidate${selectedCandidates.length !== 1 ? 's' : ''}!`);
     setShowToast(true);
   };
 
-  const selectedJob = jobs.find((j) => j.id === selectedJobId);
+  const toggleInsights = (candidateName: string) => {
+    setExpandedInsights((prev) => ({ ...prev, [candidateName]: !prev[candidateName] }));
+  };
+
+  // Generate Transferable skills and customized Probing Questions
+  const generateAiInsights = (result: MatchResult) => {
+    const matched = result.matched_skills || [];
+    const missing = result.missing_skills || [];
+    const jobTitle = selectedJob?.title || 'this role';
+    const candidateName = result.candidate_name;
+    const insights: string[] = [];
+    const questions: string[] = [];
+
+    // Deterministic hashing helper
+    const getTemplate = (seedStr: string, templates: string[]) => {
+      let hash = 0;
+      for (let i = 0; i < seedStr.length; i++) {
+        hash = seedStr.charCodeAt(i) + ((hash << 5) - hash);
+      }
+      const index = Math.abs(hash) % templates.length;
+      return templates[index];
+    };
+
+    if (missing.length === 0) {
+      insights.push(`⭐ Perfect technical overlap: ${candidateName} satisfies all technical skill keywords for this job.`);
+
+      const matchedStr = matched.slice(0, 2).join(' & ');
+
+      const q1Templates = [
+        `"As a candidate with a 100% technical match, how do you see yourself applying your experience in ${matchedStr} to help our engineering team solve scalability challenges?"`,
+        `"With a perfect skill alignment in ${matchedStr}, how would you guide or mentor junior developers in our team on these technologies?"`,
+        `"How do you plan to leverage your complete mastery of ${matchedStr} to drive feature development forward in your first 30 days?"`
+      ];
+
+      const q2Templates = [
+        `"Can you share a complex system design bottleneck you solved using ${matched[0] || 'your core stack'} in a previous production environment?"`,
+        `"Tell us about a time you optimized database queries or code performance in a project using ${matched[0] || 'your core stack'}."`,
+        `"Describe a scenario where you had to debug a critical issue in production that involved ${matched[0] || 'your core stack'}."`
+      ];
+
+      const q3Templates = [
+        `"Since you already possess all the required skills for this ${jobTitle} position, what next-level technologies or architectural patterns are you excited to explore next at our company?"`,
+        `"Where do you see the future of ${matched[0] || 'this stack'} heading, and how can we implement those innovations in our product?"`,
+        `"Given your match for the ${jobTitle} role, what technical area do you want to master next to expand your career?"`
+      ];
+
+      questions.push(getTemplate(candidateName + "q1", q1Templates));
+      questions.push(getTemplate(candidateName + "q2", q2Templates));
+      questions.push(getTemplate(candidateName + "q3", q3Templates));
+    } else {
+      // Setup smart pairing transitions
+      const hasPython = matched.some((s: string) => s.toLowerCase() === 'python');
+      const hasDjango = matched.some((s: string) => s.toLowerCase() === 'django');
+      const missingFastapi = missing.some((s: string) => s.toLowerCase() === 'fastapi');
+
+      const hasReact = matched.some((s: string) => s.toLowerCase() === 'react');
+      const missingVue = missing.some((s: string) => s.toLowerCase() === 'vue');
+      const missingAngular = missing.some((s: string) => s.toLowerCase() === 'angular');
+
+      const hasDocker = matched.some((s: string) => s.toLowerCase() === 'docker');
+      const missingKubernetes = missing.some((s: string) => s.toLowerCase() === 'kubernetes');
+
+      if (missingFastapi && (hasPython || hasDjango)) {
+        insights.push(`💡 Transferable Skill: ${candidateName} has solid Python/Django experience. The learning curve for FastAPI will be minimal.`);
+      }
+      if ((missingVue || missingAngular) && hasReact) {
+        insights.push(`💡 Transferable Skill: High frontend foundation. Transitioning from React to Vue/Angular is typically swift.`);
+      }
+      if (missingKubernetes && hasDocker) {
+        insights.push(`💡 Transferable Skill: Hands-on Docker containerization provides a solid conceptual foundation for Kubernetes orchestration.`);
+      }
+
+      insights.push(`Technical skill overlap is ${Math.round(result.match_score)}%. Focus is recommended on verifying capability in ${missing.slice(0, 3).join(', ')}.`);
+
+      // Probing questions
+      const matchedList = matched.slice(0, 2).join(' & ') || 'your technical skills';
+      const missingList = missing.slice(0, 2).join(' & ');
+
+      const q1Templates = [
+        `"Given your project experience with ${matchedList}, how would you approach adopting and delivering features using ${missing[0]} for our ${jobTitle} team?"`,
+        `"With your background building applications in ${matchedList}, how do you plan to transition to using ${missing[0]} in your upcoming tasks?"`,
+        `"How will you leverage the engineering practices from your work with ${matchedList} to quickly master ${missing[0]} on a new project?"`
+      ];
+
+      const q2TemplatesMultiple = [
+        `"In your past projects, how did you coordinate with other engineers when integrating components built in ${missingList}?"`,
+        `"Our stack for this ${jobTitle} position utilizes ${missingList} for deployment. Have you worked on similar infrastructure projects in previous roles?"`,
+        `"Describe a project where you had to implement features interfacing with ${missingList}. What was your design approach?"`
+      ];
+
+      const q2TemplatesSingle = [
+        `"Could you walk us through a project where you had to learn a technology like ${missing[0]} on the fly to complete a critical deliverable? What challenges did you face?"`,
+        `"If you were assigned a new project utilizing ${missing[0]}, how would you approach configuring the architecture and developing a prototype?"`,
+        `"Can you describe a past project where you had to debug or extend modules built in ${missing[0]}? How did you verify your changes?"`
+      ];
+
+      const q3Templates = [
+        `"In your previous projects, how did you bridge the gap when integrating ${matched[0] || 'your core stack'} with a service built in ${missing[0]}?"`,
+        `"Can you describe a project layout where you successfully integrated ${matched[0] || 'your core stack'} alongside ${missing[0]}?"`,
+        `"Based on your project experience, what are the best practices for structuring code when transitioning from ${matched[0] || 'your current stack'} to ${missing[0]}?"`
+      ];
+
+      questions.push(getTemplate(candidateName + "q1", q1Templates));
+      if (missing.length > 1) {
+        questions.push(getTemplate(candidateName + "q2", q2TemplatesMultiple));
+      } else {
+        questions.push(getTemplate(candidateName + "q2", q2TemplatesSingle));
+      }
+      questions.push(getTemplate(candidateName + "q3", q3Templates));
+    }
+    return { insights, questions };
+  };
+
+  const handleToggleCompare = (candidateName: string) => {
+    if (compareCandidates.includes(candidateName)) {
+      setCompareCandidates(compareCandidates.filter(name => name !== candidateName));
+    } else {
+      if (compareCandidates.length >= 3) {
+        setToastMessage("You can compare a maximum of 3 candidates.");
+        setShowToast(true);
+        return;
+      }
+      setCompareCandidates([...compareCandidates, candidateName]);
+    }
+  };
+
+  const suitabilityBadge = (score: number) => {
+    if (score >= 80) return { text: '⭐ Top Match', style: { backgroundColor: '#dcfce7', color: '#15803d' } };
+    if (score >= 50) return { text: '⚡ Strong Match', style: { backgroundColor: '#dbeafe', color: '#1d4ed8' } };
+    return { text: 'Potential Match', style: { backgroundColor: '#f1f5f9', color: '#475569' } };
+  };
+
+  const comparisonDataList = useMemo(() => {
+    return weightedMatchResults.filter(r => compareCandidates.includes(r.candidate_name));
+  }, [compareCandidates, weightedMatchResults]);
+
+  // Copy helper with robust textarea fallback
+  const fallbackCopyText = (text: string, successMsg: string) => {
+    try {
+      const textarea = document.createElement("textarea");
+      textarea.value = text;
+      textarea.style.top = "0";
+      textarea.style.left = "0";
+      textarea.style.position = "fixed";
+      textarea.style.opacity = "0";
+      document.body.appendChild(textarea);
+      textarea.focus();
+      textarea.select();
+      const successful = document.execCommand("copy");
+      document.body.removeChild(textarea);
+      if (successful) {
+        setToastMessage(successMsg);
+      } else {
+        setToastMessage("Failed to copy to clipboard.");
+      }
+      setShowToast(true);
+    } catch (err) {
+      console.error("Fallback copy failed:", err);
+      setToastMessage("Failed to copy to clipboard.");
+      setShowToast(true);
+    }
+  };
+
+  const handleCopyQuestions = (questions: string[]) => {
+    const formattedText = questions.map((q, idx) => `${idx + 1}. ${q}`).join('\n');
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(formattedText)
+        .then(() => {
+          setToastMessage("Interview questions copied to clipboard!");
+          setShowToast(true);
+        })
+        .catch(() => {
+          fallbackCopyText(formattedText, "Interview questions copied to clipboard!");
+        });
+    } else {
+      fallbackCopyText(formattedText, "Interview questions copied to clipboard!");
+    }
+  };
+
+  // Export full PDF/Text Match Report to Clipboard with fallback copy
+  const handleExportReport = () => {
+    if (weightedMatchResults.length === 0) return;
+
+    let reportText = `==================================================\n`;
+    reportText += `           AI CANDIDATE MATCHING REPORT\n`;
+    reportText += `==================================================\n`;
+    reportText += `Job Opening: ${selectedJob?.title || 'Unknown Role'}\n`;
+    reportText += `Job Location: ${selectedJob?.location || 'N/A'}\n`;
+    reportText += `Generated At: ${new Date().toLocaleDateString()}\n\n`;
+    reportText += `RANKED CANDIDATES:\n`;
+
+    weightedMatchResults.forEach((result, index) => {
+      const status = getCandidateStatus(result.resume_id);
+      reportText += `--------------------------------------------------\n`;
+      reportText += `#${index + 1} Candidate: ${result.candidate_name}\n`;
+      reportText += `   Weighted Match Score: ${result.match_score}%\n`;
+      reportText += `   Hiring Status:        ${status}\n`;
+      reportText += `   Matched Skills:       ${result.matched_skills.join(', ') || 'None'}\n`;
+      reportText += `   Missing Skills:       ${result.missing_skills.join(', ') || 'None'}\n`;
+
+      const insights = generateAiInsights(result);
+      if (insights.questions.length > 0) {
+        reportText += `   Suggested Probing Questions:\n`;
+        insights.questions.forEach((q) => {
+          reportText += `     - ${q}\n`;
+        });
+      }
+    });
+    reportText += `==================================================\n`;
+
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(reportText)
+        .then(() => {
+          setToastMessage("Full Match Report copied to clipboard!");
+          setShowToast(true);
+        })
+        .catch((err) => {
+          console.error("Clipboard API failed, using fallback:", err);
+          fallbackCopyText(reportText, "Full Match Report copied to clipboard!");
+        });
+    } else {
+      fallbackCopyText(reportText, "Full Match Report copied to clipboard!");
+    }
+  };
 
   return (
-    <div className="page-container">
-      <div className="page-header">
-        <h2>Candidate Matching</h2>
-        <p>Match candidates to job openings and calculate match scores</p>
+    <div className="page-container matching-page" style={{ paddingBottom: '70px', background: '#f8fafc', minHeight: '100vh', borderRadius: 0 }}>
+      {/* Header Banner */}
+      <div className="page-header" style={{ borderBottom: '1px solid #e2e8f0', paddingBottom: '20px', marginBottom: '25px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div className='page-header-div'>
+          <h2 style={{ fontSize: '24px', fontWeight: '800', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <span>🧠</span> Advanced Match Cockpit
+          </h2>
+          <p style={{ fontSize: '14px', color: '#64748b', margin: '4px 0 0 0' }}>Tune requirement weightings, filter matching candidate pools, and view interview insights.</p>
+        </div>
       </div>
 
       {error && <ErrorMessage message={error} />}
 
-      {/* Selection Panel */}
-      <div className="matching-panel">
-        <div className="panel-section">
-          <h3>1. Select Job</h3>
-          <select value={selectedJobId} onChange={(e) => setSelectedJobId(e.target.value)}>
-            <option value="">Choose a job...</option>
-            {jobs.map((job) => (
-              <option key={job.id} value={job.id}>
-                {job.title} - {job.location}
-              </option>
-            ))}
-          </select>
+      {/* Main Cockpit Workspace */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(12, 1fr)', gap: '20px' }}>
 
-          {selectedJob && (
-            <div className="selected-job-info">
-              <h4>{selectedJob.title}</h4>
-              <p>{selectedJob.description.substring(0, 100)}...</p>
-              <div className="skills-list">
-                {selectedJob.required_skills.map((skill) => (
-                  <SkillBadge key={skill} skill={skill} />
-                ))}
+        {/* Left Side Column: Config & Selection Panel */}
+        <div style={{ gridColumn: 'span 4', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+
+          {/* Section 1: Choose Job */}
+          <div style={{ backgroundColor: 'white', border: '1px solid #e2e8f0', borderRadius: '16px', padding: '20px', boxShadow: '0 1px 3px rgba(0,0,0,0.02)' }}>
+            <h3 style={{ fontSize: '15px', fontWeight: '700', color: '#1e293b', margin: '0 0 12px 0', display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <span style={{ color: '#2563eb' }}>💼</span> 1. Select Job Position
+            </h3>
+            <select
+              value={selectedJobId}
+              onChange={(e) => setSelectedJobId(e.target.value)}
+              style={{ width: '100%', padding: '10px 14px', border: '1px solid #cbd5e1', borderRadius: '8px', color: '#1e293b', outline: 'none', cursor: 'pointer', fontWeight: '600', fontSize: '13px', backgroundColor: '#fdfdfd' }}
+            >
+              <option value="">Choose a job opening...</option>
+              {jobs.map((job) => (
+                <option key={job.id} value={job.id}>
+                  {job.title} - {job.location}
+                </option>
+              ))}
+            </select>
+
+            {selectedJob && (
+              <div style={{ marginTop: '12px', padding: '12px', backgroundColor: '#f8fafc', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
+                <div style={{ fontWeight: '700', fontSize: '13px', color: '#0f172a' }}>{selectedJob.title}</div>
+                <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>{selectedJob.location} • Experience: {selectedJob.experience_required} yrs</div>
               </div>
-            </div>
-          )}
-        </div>
+            )}
+          </div>
 
-        <div className="panel-section">
-          <h3>2. Select Candidates</h3>
-          
-          {allCandidates.length === 0 ? (
-            <div className="no-candidates-message">
-              <p>📋 No candidates uploaded yet</p>
-              <p style={{ fontSize: '13px', color: '#999' }}>Go to the Resumes tab to upload candidates</p>
-            </div>
-          ) : (
-            <div className="candidates-selector">
-              <p style={{ marginBottom: '15px', color: '#666' }}>Available candidates:</p>
-              <div className="candidates-checklist">
-                {allCandidates.map((candidate) => {
-                  const isSelected = selectedCandidates.some(
-                    (c) => c.candidate_name === candidate.candidate_name
-                  );
+          {/* Section 2: Weight Configuration */}
+          {selectedJob && (
+            <div style={{ backgroundColor: 'white', border: '1px solid #e2e8f0', borderRadius: '16px', padding: '20px', boxShadow: '0 1px 3px rgba(0,0,0,0.02)', animation: 'fadeIn 0.2s ease-out' }}>
+              <h3 style={{ fontSize: '15px', fontWeight: '700', color: '#1e293b', margin: '0 0 6px 0', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <span style={{ color: '#2563eb' }}>⚖️</span> 2. Tweak Skill Importance
+              </h3>
+              <p style={{ fontSize: '11px', color: '#64748b', margin: '0 0 12px 0' }}>Adjust weight values to instantly update match scores.</p>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '250px', overflowY: 'auto', paddingRight: '4px' }}>
+                {selectedJob.required_skills.map((skill) => {
+                  const skillKey = skill.toLowerCase();
+                  const currentWeight = skillWeights[skillKey] ?? 3;
                   return (
-                    <label key={candidate.candidate_name} className="candidate-checkbox">
-                      <input
-                        type="checkbox"
-                        checked={isSelected}
-                        onChange={() => handleToggleCandidate(candidate)}
-                      />
-                      <div className="checkbox-content">
-                        <div className="candidate-name">{candidate.candidate_name}</div>
-                        <div className="candidate-email">{candidate.email}</div>
-                      </div>
-                    </label>
+                    <div key={skill} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 12px', backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px' }}>
+                      <span style={{ fontSize: '12px', fontWeight: '700', color: '#334155' }}>{skill}</span>
+                      <select
+                        value={currentWeight}
+                        onChange={(e) => {
+                          const w = parseInt(e.target.value);
+                          setSkillWeights((prev) => ({ ...prev, [skillKey]: w }));
+                        }}
+                        style={{ padding: '4px 8px', border: '1px solid #cbd5e1', borderRadius: '6px', fontSize: '11px', color: '#0f172a', outline: 'none', cursor: 'pointer', fontWeight: '700', backgroundColor: 'white' }}
+                      >
+                        <option value="3">⭐ Must-Have (3x)</option>
+                        <option value="2">⚡ Good-to-Have (2x)</option>
+                        <option value="1">👍 Nice-to-Have (1x)</option>
+                      </select>
+                    </div>
                   );
                 })}
               </div>
             </div>
           )}
 
-          {selectedCandidates.length > 0 && (
-            <div className="selected-candidates-display">
-              <p className="count">Selected: {selectedCandidates.length} candidate{selectedCandidates.length !== 1 ? 's' : ''}</p>
-              <div className="candidates-list">
-                {selectedCandidates.map((candidate) => (
-                  <div key={candidate.candidate_name} className="candidate-item">
-                    <div className="candidate-info">
-                      <div className="name">{candidate.candidate_name}</div>
-                      <div className="email">{candidate.email}</div>
-                    </div>
-                    <button
-                      className="btn btn-sm btn-danger"
-                      onClick={() => handleRemoveCandidate(candidate.candidate_name)}
-                    >
-                      ✕
-                    </button>
+          {/* Section 3: Select Candidate Pool */}
+          <div style={{ backgroundColor: 'white', border: '1px solid #e2e8f0', borderRadius: '16px', padding: '20px', boxShadow: '0 1px 3px rgba(0,0,0,0.02)', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <h3 style={{ fontSize: '15px', fontWeight: '700', color: '#1e293b', margin: 0, display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <span style={{ color: '#2563eb' }}>👥</span> 3. Select Candidates
+            </h3>
+
+            <input
+              type="text"
+              placeholder="Search available candidates..."
+              value={selectionSearchQuery}
+              onChange={(e) => setSelectionSearchQuery(e.target.value)}
+              style={{ width: '100%', padding: '8px 12px', border: '1px solid #cbd5e1', borderRadius: '8px', fontSize: '12px', outline: 'none' }}
+            />
+
+            {filteredSelectionCandidates.length === 0 ? (
+              <div style={{ padding: '20px', textAlign: 'center', backgroundColor: '#f8fafc', borderRadius: '10px', color: '#94a3b8', fontSize: '12px' }}>
+                No candidates match search
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                <div style={{ display: 'flex', gap: '6px' }}>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCandidates(allCandidates)}
+                    style={{ flex: 1, fontSize: '10px', padding: '5px', backgroundColor: '#f1f5f9', border: '1px solid #cbd5e1', color: '#475569', borderRadius: '6px', cursor: 'pointer', fontWeight: '700' }}
+                  >
+                    Select All
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCandidates([])}
+                    style={{ flex: 1, fontSize: '10px', padding: '5px', backgroundColor: '#f1f5f9', border: '1px solid #cbd5e1', color: '#475569', borderRadius: '6px', cursor: 'pointer', fontWeight: '700' }}
+                  >
+                    Clear All
+                  </button>
+                </div>
+
+                <div style={{ maxHeight: '200px', overflowY: 'auto', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '6px', display: 'flex', flexDirection: 'column', gap: '4px', backgroundColor: '#f8fafc' }}>
+                  {filteredSelectionCandidates.map((candidate) => {
+                    const isSelected = selectedCandidates.some(
+                      (c) => c.candidate_name === candidate.candidate_name
+                    );
+                    return (
+                      <label
+                        key={candidate.candidate_name}
+                        style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '6px 8px', borderRadius: '6px', cursor: 'pointer', backgroundColor: isSelected ? '#eff6ff' : 'white', border: isSelected ? '1px solid #bfdbfe' : '1px solid #e2e8f0', transition: 'all 0.1s' }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => handleToggleCandidate(candidate)}
+                          style={{ cursor: 'pointer' }}
+                        />
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ fontSize: '11px', fontWeight: '700', color: '#1e293b', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{candidate.candidate_name}</div>
+                          <div style={{ fontSize: '9px', color: '#64748b', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{candidate.email}</div>
+                        </div>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <button
+              onClick={handleRunMatching}
+              disabled={loading || !selectedJobId || selectedCandidates.length === 0}
+              className="btn btn-primary"
+              style={{ width: '100%', padding: '12px', fontSize: '13px', fontWeight: '700', borderRadius: '8px', cursor: 'pointer', marginTop: '10px' }}
+            >
+              {loading ? 'Analyzing Matches...' : `Run Weighted Matching (${selectedCandidates.length})`}
+            </button>
+          </div>
+        </div>
+
+        {/* Right Side Column: Dynamic Results Dashboard */}
+        <div style={{ gridColumn: 'span 8', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+
+          {/* Results Control Dashboard Bar */}
+          {weightedMatchResults.length > 0 && (
+            <div style={{ backgroundColor: 'white', border: '1px solid #e2e8f0', borderRadius: '16px', padding: '20px', boxShadow: '0 1px 3px rgba(0,0,0,0.02)', display: 'flex', flexDirection: 'column', gap: '15px' }}>
+
+              {/* Filtering Title and Export Actions */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <h3 style={{ fontSize: '16px', fontWeight: '700', color: '#0f172a', margin: 0 }}>
+                  ⚡ Match Analytics Dashboard ({finalFilteredResults.length} / {weightedMatchResults.length})
+                </h3>
+                <button
+                  onClick={handleExportReport}
+                  style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 16px', backgroundColor: '#10b981', color: 'white', border: 'none', borderRadius: '8px', cursor: 'pointer', fontWeight: '700', fontSize: '12px', boxShadow: '0 2px 4px rgba(16,185,129,0.1)' }}
+                >
+                  📥 Export Report
+                </button>
+              </div>
+
+              {/* Slider, Search and Tier Filters */}
+              <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: '20px', borderTop: '1px solid #f1f5f9', paddingTop: '15px' }}>
+                {/* Score Slider */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', fontWeight: '700', color: '#475569' }}>
+                    <span>MINIMUM MATCH SCORE:</span>
+                    <span style={{ color: '#2563eb' }}>{minScoreThreshold}%</span>
                   </div>
-                ))}
+                  <input
+                    type="range"
+                    min="0"
+                    max="100"
+                    value={minScoreThreshold}
+                    onChange={(e) => setMinScoreThreshold(parseInt(e.target.value))}
+                    style={{ width: '100%', cursor: 'pointer', accentColor: '#2563eb' }}
+                  />
+                </div>
+
+                {/* Results Search */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                  <span style={{ fontSize: '11px', fontWeight: '700', color: '#475569' }}>SEARCH RESULTS:</span>
+                  <input
+                    type="text"
+                    placeholder="Search candidate name or skill..."
+                    value={resultsSearchQuery}
+                    onChange={(e) => setResultsSearchQuery(e.target.value)}
+                    style={{ padding: '8px 12px', border: '1px solid #cbd5e1', borderRadius: '8px', fontSize: '12px', outline: 'none' }}
+                  />
+                </div>
+              </div>
+
+              {/* Tier Filter Tabs */}
+              <div style={{ display: 'flex', gap: '8px', borderTop: '1px solid #f1f5f9', paddingTop: '12px' }}>
+                {(['All', 'Top', 'Strong', 'Potential'] as const).map((tier) => {
+                  const isActive = selectedTierFilter === tier;
+                  const label = tier === 'All' ? 'All Candidates' : (tier === 'Top' ? '⭐ Top (80%+)' : (tier === 'Strong' ? '⚡ Strong (50%-80%)' : 'Potential (<50%)'));
+                  const count = tier === 'All' ? tierCounts.All : (tier === 'Top' ? tierCounts.Top : (tier === 'Strong' ? tierCounts.Strong : tierCounts.Potential));
+                  return (
+                    <button
+                      key={tier}
+                      onClick={() => setSelectedTierFilter(tier)}
+                      style={{
+                        padding: '6px 12px',
+                        fontSize: '11px',
+                        fontWeight: '700',
+                        borderRadius: '20px',
+                        border: 'none',
+                        cursor: 'pointer',
+                        backgroundColor: isActive ? '#2563eb' : '#f1f5f9',
+                        color: isActive ? 'white' : '#475569',
+                        transition: 'all 0.15s ease'
+                      }}
+                    >
+                      {label} ({count})
+                    </button>
+                  );
+                })}
               </div>
             </div>
           )}
-        </div>
 
-        <div className="panel-action">
-          <button
-            className="btn btn-primary btn-large"
-            onClick={handleRunMatching}
-            disabled={loading || !selectedJobId || selectedCandidates.length === 0}
-          >
-            {loading ? 'Matching...' : 'Run Matching'}
-          </button>
+          {/* Results Cards List */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
+            {finalFilteredResults.map((result, idx) => {
+              const badge = suitabilityBadge(result.match_score);
+              const insights = generateAiInsights(result);
+              const isComparing = compareCandidates.includes(result.candidate_name);
+              const isExpanded = expandedInsights[result.candidate_name];
+
+              return (
+                <div
+                  key={idx}
+                  style={{
+                    backgroundColor: 'white',
+                    border: '1px solid #e2e8f0',
+                    borderRadius: '16px',
+                    padding: '20px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '15px',
+                    boxShadow: '0 4px 6px -1px rgba(0,0,0,0.01), 0 2px 4px -1px rgba(0,0,0,0.006)',
+                    position: 'relative',
+                    overflow: 'hidden',
+                    transition: 'transform 0.2s ease, border-color 0.2s ease',
+                    transform: isComparing ? 'scale(0.99)' : 'none',
+                    borderColor: isComparing ? '#2563eb' : '#e2e8f0'
+                  }}
+                >
+                  {/* Suitability line indicator */}
+                  <div style={{ position: 'absolute', top: 0, left: 0, bottom: 0, width: '4px', backgroundColor: badge.style.color }} />
+
+                  {/* Header Row */}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', paddingLeft: '6px' }}>
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <h4 style={{ margin: 0, fontSize: '16px', fontWeight: '800', color: '#0f172a' }}>{result.candidate_name}</h4>
+                        <span style={{ fontSize: '10px', fontWeight: '700', padding: '2px 8px', borderRadius: '12px', ...badge.style }}>
+                          {badge.text}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: '10px', color: '#94a3b8', marginTop: '3px' }}>ID: {result.resume_id}</div>
+                    </div>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px', color: '#475569', cursor: 'pointer', fontWeight: '700' }}>
+                        <input
+                          type="checkbox"
+                          checked={isComparing}
+                          onChange={() => handleToggleCompare(result.candidate_name)}
+                          style={{ cursor: 'pointer', accentColor: '#2563eb' }}
+                        />
+                        Compare Candidate
+                      </label>
+                      <ScoreBar score={result.match_score} showPercentage={true} />
+                    </div>
+                  </div>
+
+                  {/* Visual Skill Matrix Indicator */}
+                  <div style={{ paddingLeft: '6px' }}>
+                    <div style={{ fontSize: '11px', fontWeight: '700', color: '#64748b', marginBottom: '8px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Skill Matching Visual Matrix:</div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                      {selectedJob?.required_skills.map((skill) => {
+                        const skillKey = skill.toLowerCase();
+                        const isMatched = result.matched_skills.some(s => s.toLowerCase() === skillKey);
+                        const weight = skillWeights[skillKey] ?? 3;
+                        return (
+                          <div
+                            key={skill}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              padding: '4px 8px',
+                              borderRadius: '6px',
+                              fontSize: '11px',
+                              fontWeight: '600',
+                              backgroundColor: isMatched ? '#f0fdf4' : '#fef2f2',
+                              border: isMatched ? '1px solid #bbf7d0' : '1px solid #fecaca',
+                              color: isMatched ? '#166534' : '#991b1b',
+                            }}
+                          >
+                            <span>{isMatched ? '✓' : '✗'}</span>
+                            <span>{skill}</span>
+                            <span style={{ fontSize: '9px', opacity: 0.6 }}>({weight}x)</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Dynamic Skill Details columns */}
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px', paddingLeft: '6px' }}>
+                    <div style={{ backgroundColor: '#fafafa', border: '1px solid #f0f0f0', borderRadius: '10px', padding: '12px' }}>
+                      <div style={{ fontSize: '11px', fontWeight: '700', color: '#16a34a', marginBottom: '6px', textTransform: 'uppercase' }}>Matched Core ({result.matched_skills.length})</div>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+                        {result.matched_skills.map(s => <span key={s} style={{ fontSize: '10px', padding: '2px 6px', backgroundColor: '#e8f5e9', border: '1px solid #c8e6c9', color: '#2e7d32', borderRadius: '4px', fontWeight: '700' }}>{s}</span>)}
+                        {result.matched_skills.length === 0 && <span style={{ fontSize: '10px', color: '#94a3b8', fontStyle: 'italic' }}>None matched</span>}
+                      </div>
+                    </div>
+                    <div style={{ backgroundColor: '#fafafa', border: '1px solid #f0f0f0', borderRadius: '10px', padding: '12px' }}>
+                      <div style={{ fontSize: '11px', fontWeight: '700', color: '#d32f2f', marginBottom: '6px', textTransform: 'uppercase' }}>Missing Skills ({result.missing_skills.length})</div>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+                        {result.missing_skills.map(s => <span key={s} style={{ fontSize: '10px', padding: '2px 6px', backgroundColor: '#ffebee', border: '1px solid #ffcdd2', color: '#c2185b', borderRadius: '4px', fontWeight: '700' }}>{s}</span>)}
+                        {result.missing_skills.length === 0 && <span style={{ fontSize: '10px', color: '#2e7d32', fontWeight: '700' }}>✓ Perfect Match</span>}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Expanded Probing Interview Helper Drawer */}
+                  {isExpanded && (
+                    <div style={{ marginLeft: '6px', padding: '15px', backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '12px', display: 'flex', flexDirection: 'column', gap: '12px', animation: 'fadeIn 0.2s ease-out' }}>
+                      <div>
+                        <h5 style={{ margin: '0 0 6px 0', fontSize: '11px', color: '#475569', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.05em' }}>💡 Transferable Skill & Gap Insights:</h5>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                          {insights.insights.map((n, i) => <p key={i} style={{ fontSize: '12px', color: '#334155', margin: 0, lineHeight: '1.45' }}>{n}</p>)}
+                        </div>
+                      </div>
+                      <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: '10px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                          <h5 style={{ margin: 0, fontSize: '11px', color: '#475569', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.05em' }}>❓ Recruiter Interview Probing Questions:</h5>
+                          <button
+                            onClick={() => handleCopyQuestions(insights.questions)}
+                            style={{ fontSize: '10px', border: 'none', background: 'transparent', color: '#2563eb', fontWeight: '700', cursor: 'pointer' }}
+                          >
+                            📋 Copy Questions
+                          </button>
+                        </div>
+                        <ul style={{ margin: 0, paddingLeft: '18px', fontSize: '12px', color: '#334155', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                          {insights.questions.map((q, i) => <li key={i} style={{ lineHeight: '1.4' }}>{q}</li>)}
+                        </ul>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Card Actions Footer */}
+                  <div style={{ borderTop: '1px solid #f1f5f9', paddingTop: '12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingLeft: '6px' }}>
+                    <div style={{ display: 'flex', gap: '8px' }}>
+                      <button
+                        onClick={() => {
+                          if (result.file_url) {
+                            window.open(`${API_BASE_URL}/uploads/${result.file_url}`, '_blank');
+                          } else {
+                            alert('Resume file URL not found.');
+                          }
+                        }}
+                        className="btn btn-sm btn-primary"
+                        style={{ padding: '6px 14px', fontSize: '11px' }}
+                      >
+                        👁️ View Resume
+                      </button>
+                      <button
+                        onClick={() => toggleInsights(result.candidate_name)}
+                        className="btn btn-sm btn-secondary"
+                        style={{ padding: '6px 14px', fontSize: '11px', backgroundColor: '#f1f5f9', color: '#475569', border: '1px solid #cbd5e1' }}
+                      >
+                        {isExpanded ? 'Hide Insights' : 'AI Analysis & Questions ✨'}
+                      </button>
+                    </div>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <span style={{ fontSize: '11px', color: '#64748b', fontWeight: '700', textTransform: 'uppercase' }}>Workflow Status:</span>
+                      <div style={{ position: 'relative', display: 'inline-block' }}>
+                        <select
+                          value={getCandidateStatus(result.resume_id)}
+                          onChange={(e) => handleStatusUpdate(result.resume_id, e.target.value)}
+                          style={{ appearance: 'none', WebkitAppearance: 'none', padding: '5px 22px 5px 10px', cursor: 'pointer', fontSize: '11px', border: '1px solid #cbd5e1', borderRadius: '6px', fontWeight: '700', backgroundColor: '#fff', color: '#1e293b' }}
+                        >
+                          <option value="Applied">📋 Applied</option>
+                          <option value="Screening">🔍 Screening</option>
+                          <option value="Shortlisted">⭐ Shortlisted</option>
+                          <option value="Interview">💬 Interview</option>
+                          <option value="Selected">✅ Selected</option>
+                          <option value="Rejected">❌ Rejected</option>
+                        </select>
+                        <span style={{ position: 'absolute', right: '6px', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none', fontSize: '8px', color: '#64748b' }}>▼</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+
+            {finalFilteredResults.length === 0 && weightedMatchResults.length > 0 && (
+              <div style={{ padding: '40px', textAlign: 'center', backgroundColor: 'white', border: '1px solid #e2e8f0', borderRadius: '16px', color: '#64748b' }}>
+                No matched candidates fit the active score slider or tier filters. Try relaxing filters.
+              </div>
+            )}
+
+            {weightedMatchResults.length === 0 && !loading && (
+              <div style={{ padding: '60px 40px', textAlign: 'center', backgroundColor: 'white', border: '1px solid #e2e8f0', borderRadius: '16px' }}>
+                <div style={{ fontSize: '40px', marginBottom: '15px' }}>📋</div>
+                <h4 style={{ margin: '0 0 6px 0', color: '#1e293b', fontSize: '15px', fontWeight: '700' }}>Matching Cockpit Empty</h4>
+                <p style={{ margin: 0, fontSize: '13px', color: '#64748b' }}>Choose a job position, select candidates, and execute match calculation above.</p>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
-      {/* Results Section */}
-      {loading && <Loading />}
-
-      {matchResults.length > 0 && (
-        <div className="matching-results">
-          <div className="results-header">
-            <h3>Matching Results - {selectedJob?.title}</h3>
-            <button className="btn btn-secondary btn-sm" onClick={() => clearResults()}>
-              Clear Results
+      {/* Floating Comparison Drawer */}
+      {compareCandidates.length > 0 && (
+        <div style={{ position: 'fixed', bottom: '20px', left: '50%', transform: 'translateX(-50%)', width: '90%', maxWidth: '800px', backgroundColor: '#0f172a', padding: '12px 20px', borderRadius: '12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', boxShadow: '0 10px 25px -5px rgba(0,0,0,0.3)', zIndex: 100, border: '1px solid #334155', animation: 'fadeIn 0.2s ease-out' }}>
+          <div style={{ color: 'white', fontSize: '13px', fontWeight: '700' }}>
+            Comparing {compareCandidates.length} Candidate{compareCandidates.length !== 1 ? 's' : ''} (Max 3)
+          </div>
+          <div style={{ display: 'flex', gap: '8px' }}>
+            <button
+              onClick={() => setCompareCandidates([])}
+              style={{ padding: '6px 12px', border: 'none', background: 'transparent', color: '#94a3b8', fontSize: '12px', cursor: 'pointer', fontWeight: '700' }}
+            >
+              Clear
+            </button>
+            <button
+              onClick={() => setShowComparisonModal(true)}
+              style={{ padding: '8px 16px', backgroundColor: '#2563eb', border: 'none', color: 'white', fontSize: '12px', borderRadius: '6px', cursor: 'pointer', fontWeight: '700', boxShadow: '0 2px 4px rgba(37,99,235,0.2)' }}
+            >
+              Compare Side-by-Side 📊
             </button>
           </div>
+        </div>
+      )}
 
-          <div className="results-grid">
-            {matchResults.map((result, idx) => (
-              <div key={idx} className="match-card">
-                <div className="match-card-header">
-                  <h4>{result.candidate_name}</h4>
-                  <ScoreBar score={result.match_score} showPercentage={true} />
-                </div>
+      {/* Side-by-Side Comparison Overlay Modal */}
+      {showComparisonModal && (
+        <div
+          onClick={() => setShowComparisonModal(false)}
+          style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(15, 23, 42, 0.65)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '20px', backdropFilter: 'blur(4px)' }}
+        >
+          <div
+            onClick={e => e.stopPropagation()}
+            style={{ backgroundColor: 'white', borderRadius: '16px', width: '100%', maxWidth: '900px', maxHeight: '90vh', display: 'flex', flexDirection: 'column', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.1)', overflow: 'hidden' }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '16px 24px', borderBottom: '1px solid #e2e8f0' }}>
+              <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '800', color: '#0f172a' }}>Candidate Match Comparison Analysis</h3>
+              <button
+                onClick={() => setShowComparisonModal(false)}
+                style={{ background: 'transparent', border: 'none', fontSize: '18px', color: '#94a3b8', cursor: 'pointer', fontWeight: '700' }}
+              >
+                ✕
+              </button>
+            </div>
 
-                <div className="match-card-body">
-                  <div className="match-section">
-                    <h5>✅ Matched Skills ({result.matched_skills.length})</h5>
-                    <div className="skills-list">
-                      {result.matched_skills.length > 0 ? (
-                        result.matched_skills.map((skill) => (
-                          <SkillBadge key={skill} skill={skill} type="matched" />
-                        ))
-                      ) : (
-                        <p className="no-skills">No skills matched</p>
-                      )}
+            <div style={{ padding: '24px', overflowY: 'auto', flex: 1 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: `150px repeat(${comparisonDataList.length}, 1fr)`, gap: '15px' }}>
+
+                {/* Header Profile Row */}
+                <div style={{ fontWeight: '700', color: '#64748b', fontSize: '11px', textTransform: 'uppercase', display: 'flex', alignItems: 'center', borderBottom: '1px solid #f1f5f9', paddingBottom: '10px' }}>Candidate Name</div>
+                {comparisonDataList.map(cand => (
+                  <div key={cand.candidate_name} style={{ textAlign: 'center', padding: '12px', backgroundColor: '#f8fafc', borderRadius: '8px', border: '1px solid #cbd5e1', borderBottom: '1px solid #cbd5e1' }}>
+                    <div style={{ fontWeight: '800', fontSize: '14px', color: '#0f172a' }}>{cand.candidate_name}</div>
+                    <div style={{ fontSize: '11px', color: '#64748b', marginTop: '3px', fontWeight: '600' }}>Status: {getCandidateStatus(cand.resume_id)}</div>
+                  </div>
+                ))}
+
+                {/* Score Row */}
+                <div style={{ fontWeight: '700', color: '#64748b', fontSize: '11px', textTransform: 'uppercase', display: 'flex', alignItems: 'center', borderBottom: '1px solid #f1f5f9', paddingBottom: '10px' }}>Match Score</div>
+                {comparisonDataList.map(cand => (
+                  <div key={cand.candidate_name} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '10px', borderBottom: '1px solid #f1f5f9' }}>
+                    <div style={{ fontSize: '24px', fontWeight: '900', color: '#2563eb' }}>{cand.match_score}%</div>
+                    <div style={{ width: '100%', marginTop: '5px' }}>
+                      <ScoreBar score={cand.match_score} showPercentage={false} />
                     </div>
                   </div>
+                ))}
 
-                  <div className="match-section">
-                    <h5>❌ Missing Skills ({result.missing_skills.length})</h5>
-                    <div className="skills-list">
-                      {result.missing_skills.length > 0 ? (
-                        result.missing_skills.map((skill) => (
-                          <SkillBadge key={skill} skill={skill} type="missing" />
-                        ))
-                      ) : (
-                        <p className="no-skills">Perfect match!</p>
-                      )}
-                    </div>
+                {/* Matched Skills Row */}
+                <div style={{ fontWeight: '700', color: '#64748b', fontSize: '11px', textTransform: 'uppercase', paddingTop: '10px', borderBottom: '1px solid #f1f5f9', paddingBottom: '10px' }}>Matched Core</div>
+                {comparisonDataList.map(cand => (
+                  <div key={cand.candidate_name} style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', padding: '10px 0', borderBottom: '1px solid #f1f5f9' }}>
+                    {cand.matched_skills.map(skill => (
+                      <span key={skill} style={{ fontSize: '10px', padding: '2px 8px', backgroundColor: '#dcfce7', border: '1px solid #bbf7d0', color: '#15803d', borderRadius: '12px', fontWeight: '700' }}>{skill}</span>
+                    ))}
+                    {cand.matched_skills.length === 0 && <span style={{ fontSize: '11px', color: '#94a3b8', fontStyle: 'italic' }}>None matched</span>}
                   </div>
-                </div>
+                ))}
 
-                <div className="match-card-footer">
-                  <button className="btn btn-sm btn-primary">View Resume</button>
-                  <button className="btn btn-sm btn-secondary">Update Status</button>
-                </div>
+                {/* Missing Skills Row */}
+                <div style={{ fontWeight: '700', color: '#64748b', fontSize: '11px', textTransform: 'uppercase', paddingTop: '10px', borderBottom: '1px solid #f1f5f9', paddingBottom: '10px' }}>Missing Stack</div>
+                {comparisonDataList.map(cand => (
+                  <div key={cand.candidate_name} style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', padding: '10px 0', borderBottom: '1px solid #f1f5f9' }}>
+                    {cand.missing_skills.map(skill => (
+                      <span key={skill} style={{ fontSize: '10px', padding: '2px 8px', backgroundColor: '#fee2e2', border: '1px solid #fecaca', color: '#b91c1c', borderRadius: '12px', fontWeight: '700' }}>{skill}</span>
+                    ))}
+                    {cand.missing_skills.length === 0 && <span style={{ fontSize: '10px', padding: '2px 8px', backgroundColor: '#dcfce7', color: '#15803d', borderRadius: '12px', fontWeight: '700' }}>Perfect Match</span>}
+                  </div>
+                ))}
+
+                {/* AI Insights Probing Row */}
+                <div style={{ fontWeight: '700', color: '#64748b', fontSize: '11px', textTransform: 'uppercase', paddingTop: '10px' }}>AI Match Insights</div>
+                {comparisonDataList.map(cand => {
+                  const insights = generateAiInsights(cand);
+                  return (
+                    <div key={cand.candidate_name} style={{ fontSize: '11px', color: '#334155', lineHeight: '1.45', padding: '10px 0' }}>
+                      <div style={{ fontWeight: '700', color: '#475569', marginBottom: '4px' }}>Expert Review Note:</div>
+                      {insights.insights.map((n, i) => <div key={i} style={{ marginBottom: '4px', position: 'relative', paddingLeft: '10px' }}><span style={{ position: 'absolute', left: 0 }}>•</span>{n}</div>)}
+                    </div>
+                  );
+                })}
+
               </div>
-            ))}
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '16px 24px', borderTop: '1px solid #e2e8f0', gap: '10px' }}>
+              <button
+                onClick={() => setShowComparisonModal(false)}
+                style={{ padding: '8px 16px', fontSize: '12px', border: '1px solid #cbd5e1', backgroundColor: 'white', color: '#475569', borderRadius: '6px', cursor: 'pointer', fontWeight: '700' }}
+              >
+                Close Comparison Analysis
+              </button>
+            </div>
           </div>
         </div>
       )}
 
-      {matchResults.length === 0 && !loading && selectedJobId && (
-        <div className="empty-state">
-          <p>Run matching to see results</p>
-        </div>
-      )}
-
-      {showToast && <Toast message={toastMessage} type="info" onClose={() => setShowToast(false)} />}
+      {showToast && <Toast message={toastMessage} type="success" onClose={() => setShowToast(false)} />}
     </div>
   );
 }

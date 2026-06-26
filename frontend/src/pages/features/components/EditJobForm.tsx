@@ -9,6 +9,13 @@ interface EditJobFormProps {
   onSuccess: () => void;
 }
 
+// Popular skills list for quick click-to-add suggestions
+const SUGGESTED_SKILLS = [
+  'React', 'TypeScript', 'Node.js', 'FastAPI', 'Python', 
+  'Django', 'AWS', 'Docker', 'PostgreSQL', 'MongoDB', 
+  'Git', 'Kubernetes', 'Java', 'Spring Boot'
+];
+
 export default function EditJobForm({ job, onSuccess }: EditJobFormProps) {
   const { updateJob, loading, error } = useJobs();
   const [title, setTitle] = useState(job.title);
@@ -18,39 +25,46 @@ export default function EditJobForm({ job, onSuccess }: EditJobFormProps) {
   const [experience, setExperience] = useState(job.experience_required.toString());
   const [location, setLocation] = useState(job.location);
   const [validationErrors, setValidationErrors] = useState<string[]>([]);
+  const [successMsg, setSuccessMsg] = useState('');
 
   const validateForm = (): boolean => {
     const errors: string[] = [];
 
     if (!title || title.length < 3 || title.length > 100) {
-      errors.push('Title must be 3-100 characters');
+      errors.push('Title must be between 3 and 100 characters.');
     }
 
     if (!description || description.length < 20 || description.length > 2000) {
-      errors.push('Description must be 20-2000 characters');
+      errors.push('Description must be between 20 and 2000 characters.');
     }
 
     if (skills.length === 0) {
-      errors.push('Add at least one skill');
+      errors.push('Please specify at least one required technical skill.');
     }
 
     if (!experience || isNaN(Number(experience)) || Number(experience) < 0 || Number(experience) > 60) {
-      errors.push('Experience must be 0-60 years');
+      errors.push('Experience required must be between 0 and 60 years.');
     }
 
     if (!location || location.length < 2 || location.length > 100) {
-      errors.push('Location must be 2-100 characters');
+      errors.push('Location must be between 2 and 100 characters.');
     }
 
     setValidationErrors(errors);
     return errors.length === 0;
   };
 
-  const handleAddSkill = () => {
-    const trimmed = skillInput.trim();
-    if (trimmed && !skills.includes(trimmed)) {
-      setSkills([...skills, trimmed]);
-      setSkillInput('');
+  const handleAddSkill = (skillToAdd?: string) => {
+    const target = skillToAdd || skillInput;
+    const trimmed = target.trim();
+    if (trimmed) {
+      const formatted = trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
+      if (!skills.includes(formatted)) {
+        setSkills([...skills, formatted]);
+      }
+      if (!skillToAdd) {
+        setSkillInput('');
+      }
     }
   };
 
@@ -75,113 +89,177 @@ export default function EditJobForm({ job, onSuccess }: EditJobFormProps) {
 
     try {
       await updateJob(job.id, jobData);
-      alert('Job updated successfully!');
-      onSuccess();
+      setSuccessMsg('🎉 Job opening successfully updated!');
+      setTimeout(() => {
+        onSuccess();
+      }, 1500);
     } catch (err) {
-      // Error is already handled in context
+      // Handled in context
     }
   };
 
+  // Filter suggestion list to avoid displaying skills already added
+  const skillSuggestions = SUGGESTED_SKILLS.filter(
+    (s) => !skills.map(val => val.toLowerCase()).includes(s.toLowerCase())
+  );
+
   return (
-    <div className="form-container">
-      <h2>Edit Job</h2>
+    <div className="form-container" style={{ maxWidth: '700px', margin: '0 auto', padding: '24px', backgroundColor: 'white', borderRadius: '16px', border: '1px solid #e2e8f0', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.02)' }}>
+      <h2 style={{ fontSize: '20px', fontWeight: '800', color: '#0f172a', margin: '0 0 8px 0' }}>Edit Position Specifications</h2>
+      <p style={{ fontSize: '13px', color: '#64748b', margin: '0 0 24px 0' }}>Update candidate matching constraints, experience thresholds, and skill matrices.</p>
 
       {error && <ErrorMessage message={error} />}
+      {successMsg && (
+        <div style={{ padding: '12px 16px', backgroundColor: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: '8px', color: '#065f46', fontSize: '14px', fontWeight: '700', marginBottom: '20px' }}>
+          {successMsg}
+        </div>
+      )}
 
       {validationErrors.length > 0 && (
-        <div className="error-list">
+        <div style={{ padding: '12px 16px', backgroundColor: '#fef2f2', border: '1px solid #fecaca', borderRadius: '8px', marginBottom: '20px' }}>
           {validationErrors.map((err, idx) => (
-            <p key={idx} className="error-item">
+            <p key={idx} style={{ color: '#991b1b', fontSize: '13px', fontWeight: '600', margin: '4px 0' }}>
               • {err}
             </p>
           ))}
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="job-form">
-        <div className="form-group">
-          <label htmlFor="title">Job Title *</label>
+      <form onSubmit={handleSubmit} className="job-form" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+        
+        {/* Title */}
+        <div className="form-group" style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+          <label htmlFor="title" style={{ fontSize: '12px', fontWeight: '700', color: '#334155' }}>Job Title <span style={{ color: '#ef4444' }}>*</span></label>
           <input
             id="title"
             type="text"
-            placeholder="Senior React Developer"
+            placeholder="e.g., Senior Frontend Engineer"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
+            style={{ padding: '10px 14px', border: '1px solid #cbd5e1', borderRadius: '8px', outline: 'none', fontSize: '13px' }}
             required
           />
         </div>
 
-        <div className="form-group">
-          <label htmlFor="description">Description *</label>
+        {/* Location & Experience row */}
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+          <div className="form-group" style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            <label htmlFor="location" style={{ fontSize: '12px', fontWeight: '700', color: '#334155' }}>Location <span style={{ color: '#ef4444' }}>*</span></label>
+            <input
+              id="location"
+              type="text"
+              placeholder="e.g., San Francisco, Remote"
+              value={location}
+              onChange={(e) => setLocation(e.target.value)}
+              style={{ padding: '10px 14px', border: '1px solid #cbd5e1', borderRadius: '8px', outline: 'none', fontSize: '13px' }}
+              required
+            />
+          </div>
+
+          <div className="form-group" style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            <label htmlFor="experience" style={{ fontSize: '12px', fontWeight: '700', color: '#334155' }}>Experience Required (Years) <span style={{ color: '#ef4444' }}>*</span></label>
+            <input
+              id="experience"
+              type="number"
+              placeholder="e.g., 3"
+              min="0"
+              max="60"
+              value={experience}
+              onChange={(e) => setExperience(e.target.value)}
+              style={{ padding: '10px 14px', border: '1px solid #cbd5e1', borderRadius: '8px', outline: 'none', fontSize: '13px' }}
+              required
+            />
+          </div>
+        </div>
+
+        {/* Description & Character Counter */}
+        <div className="form-group" style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <label htmlFor="description" style={{ fontSize: '12px', fontWeight: '700', color: '#334155' }}>Job Description <span style={{ color: '#ef4444' }}>*</span></label>
+            <span style={{ fontSize: '10px', color: description.length > 2000 ? '#ef4444' : '#64748b', fontWeight: '600' }}>
+              {description.length} / 2000 chars
+            </span>
+          </div>
           <textarea
             id="description"
-            placeholder="Describe the job position..."
+            placeholder="Describe role responsibilities, team structures, and project scopes..."
             value={description}
             onChange={(e) => setDescription(e.target.value)}
-            rows={5}
+            rows={6}
+            style={{ padding: '10px 14px', border: '1px solid #cbd5e1', borderRadius: '8px', outline: 'none', fontSize: '13px', fontFamily: 'inherit', resize: 'vertical' }}
             required
           />
         </div>
 
-        <div className="form-group">
-          <label htmlFor="location">Location *</label>
-          <input
-            id="location"
-            type="text"
-            placeholder="e.g., New York, Remote"
-            value={location}
-            onChange={(e) => setLocation(e.target.value)}
-            required
-          />
-        </div>
-
-        <div className="form-group">
-          <label htmlFor="experience">Experience Required (Years) *</label>
-          <input
-            id="experience"
-            type="number"
-            placeholder="3"
-            min="0"
-            max="60"
-            value={experience}
-            onChange={(e) => setExperience(e.target.value)}
-            required
-          />
-        </div>
-
-        <div className="form-group">
-          <label htmlFor="skills">Required Skills *</label>
-          <div className="skill-input-group">
+        {/* Required Skills & Dynamic Input tag cloud */}
+        <div className="form-group" style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+          <label htmlFor="skills" style={{ fontSize: '12px', fontWeight: '700', color: '#334155' }}>Required Technical Skills <span style={{ color: '#ef4444' }}>*</span></label>
+          <div className="skill-input-group" style={{ display: 'flex', gap: '8px' }}>
             <input
               id="skills"
               type="text"
-              placeholder="Enter a skill..."
+              placeholder="Enter skill tag and press Add..."
               value={skillInput}
               onChange={(e) => setSkillInput(e.target.value)}
-              onKeyPress={(e) => {
+              onKeyDown={(e) => {
                 if (e.key === 'Enter') {
                   e.preventDefault();
                   handleAddSkill();
                 }
               }}
+              style={{ flex: 1, padding: '10px 14px', border: '1px solid #cbd5e1', borderRadius: '8px', outline: 'none', fontSize: '13px' }}
             />
-            <button type="button" className="btn btn-secondary" onClick={handleAddSkill}>
-              Add Skill
+            <button 
+              type="button" 
+              className="btn btn-secondary" 
+              onClick={() => handleAddSkill()}
+              style={{ padding: '10px 20px', borderRadius: '8px', fontWeight: '700', fontSize: '12px' }}
+            >
+              Add
             </button>
           </div>
 
+          {/* Quick suggestions cloud */}
+          {skillSuggestions.length > 0 && (
+            <div style={{ marginTop: '6px' }}>
+              <div style={{ fontSize: '10px', color: '#64748b', fontWeight: '700', marginBottom: '6px', textTransform: 'uppercase' }}>Quick Suggestions:</div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+                {skillSuggestions.slice(0, 10).map((skill) => (
+                  <button
+                    key={skill}
+                    type="button"
+                    onClick={() => handleAddSkill(skill)}
+                    style={{ fontSize: '10px', padding: '3px 8px', border: '1px solid #cbd5e1', backgroundColor: '#f8fafc', color: '#475569', borderRadius: '12px', cursor: 'pointer', fontWeight: '600', transition: 'all 0.15s' }}
+                  >
+                    + {skill}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Added Skills List */}
           {skills.length > 0 && (
-            <div className="skills-list">
-              {skills.map((skill) => (
-                <SkillBadge key={skill} skill={skill} onRemove={() => handleRemoveSkill(skill)} />
-              ))}
+            <div style={{ marginTop: '12px' }}>
+              <div style={{ fontSize: '11px', color: '#64748b', fontWeight: '700', marginBottom: '6px', textTransform: 'uppercase' }}>Selected Stack ({skills.length}):</div>
+              <div className="skills-list" style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                {skills.map((skill) => (
+                  <SkillBadge key={skill} skill={skill} onRemove={() => handleRemoveSkill(skill)} />
+                ))}
+              </div>
             </div>
           )}
         </div>
 
-        <div className="form-actions">
-          <button type="submit" className="btn btn-primary" disabled={loading}>
-            {loading ? 'Updating...' : 'Update Job'}
+        {/* Submit Actions */}
+        <div className="form-actions" style={{ marginTop: '12px' }}>
+          <button 
+            type="submit" 
+            className="btn btn-primary" 
+            disabled={loading}
+            style={{ width: '100%', padding: '12px', fontWeight: '700', fontSize: '14px', borderRadius: '8px' }}
+          >
+            {loading ? 'Updating Position Spec...' : 'Update Position Specifications'}
           </button>
         </div>
       </form>

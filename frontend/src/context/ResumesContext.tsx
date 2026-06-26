@@ -7,7 +7,7 @@ interface ResumesContextType {
   loading: boolean;
   error: string | null;
   uploadProgress: number;
-  uploadResume: (file: File) => Promise<ExtractedData>;
+  uploadResume: (file: File, overwrite?: boolean, createNew?: boolean) => Promise<ExtractedData>;
   generateSummary: (text: string) => Promise<any>;
   setUploadProgress: (progress: number) => void;
   clearError: () => void;
@@ -31,7 +31,7 @@ export function ResumesProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const uploadResume = async (file: File): Promise<ExtractedData> => {
+  const uploadResume = async (file: File, overwrite = false, createNew = false): Promise<ExtractedData> => {
     try {
       validateFile(file);
     } catch (err: any) {
@@ -48,6 +48,10 @@ export function ResumesProvider({ children }: { children: React.ReactNode }) {
       formData.append('file', file);
 
       const response = await api.post('/resumes/upload', formData, {
+        params: {
+          overwrite,
+          create_new: createNew
+        },
         headers: { 'Content-Type': 'multipart/form-data' },
         onUploadProgress: (progressEvent) => {
           if (progressEvent.total) {

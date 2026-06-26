@@ -1,66 +1,255 @@
-.auth-container{
-    min-height:100vh;
-    display:flex;
-    justify-content:center;
-    align-items:center;
-    background:linear-gradient(135deg,#2563eb,#4f46e5);
+/* Animated background */
+@keyframes gradientBg {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
 }
 
-.auth-card{
-    width:380px;
-    background:white;
-    padding:40px;
-    border-radius:15px;
-    box-shadow:0 10px 25px rgba(0,0,0,0.15);
+.auth-page {
+  min-height: 100vh;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  background: linear-gradient(-45deg, #0f172a, #1e1b4b, #312e81, #1e293b, #4338ca);
+  background-size: 400% 400%;
+  animation: gradientBg 18s ease infinite;
+  padding: 30px 20px;
+  box-sizing: border-box;
 }
 
-.auth-title{
-    text-align:center;
-    margin-bottom:10px;
-    color:#1e293b;
+/* Glassmorphism Auth Container Card */
+.auth-container {
+  width: 100%;
+  max-width: 450px;
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  padding: 40px 32px;
+  border-radius: 20px;
+  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25), 0 0 0 1px rgba(255, 255, 255, 0.1) inset;
+  text-align: center;
+  box-sizing: border-box;
+  animation: fadeIn 0.4s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-.auth-subtitle{
-    text-align:center;
-    color:#64748b;
-    margin-bottom:25px;
+.auth-container h1 {
+  font-size: 28px;
+  font-weight: 800;
+  color: #1e1b4b;
+  margin: 0 0 6px 0;
+  letter-spacing: -0.03em;
 }
 
-.auth-input{
-    width:100%;
-    padding:12px;
-    margin-bottom:15px;
-    border:1px solid #d1d5db;
-    border-radius:8px;
-    font-size:15px;
+.auth-container h2 {
+  font-size: 14px;
+  font-weight: 800;
+  color: #4f46e5;
+  margin: 0 0 25px 0;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
 }
 
-.auth-input:focus{
-    outline:none;
-    border-color:#2563eb;
+/* Form layouts */
+.auth-form {
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
 }
 
-.auth-button{
-    width:100%;
-    padding:12px;
-    border:none;
-    border-radius:8px;
-    background:#2563eb;
-    color:white;
-    font-size:16px;
-    cursor:pointer;
+.form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  position: relative;
+  width: 100%;
 }
 
-.auth-button:hover{
-    background:#1d4ed8;
+.form-group label {
+  font-size: 11px;
+  font-weight: 800;
+  color: #475569;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
 }
 
-.auth-footer{
-    text-align:center;
-    margin-top:20px;
+.form-group input {
+  width: 100%;
+  padding: 12px 16px;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 10px;
+  font-size: 14px;
+  color: #0f172a;
+  background-color: rgba(255, 255, 255, 0.7);
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  outline: none;
+  box-sizing: border-box;
 }
 
-.auth-footer a{
-    color:#2563eb;
-    font-weight:bold;
+.form-group input:focus {
+  border-color: #4f46e5;
+  box-shadow: 0 0 0 4px rgba(79, 70, 229, 0.15);
+  background-color: #ffffff;
+}
+
+/* Live validation states */
+.form-group input.valid {
+  border-color: #10b981;
+  box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.08);
+}
+
+.form-group input.invalid:focus {
+  border-color: #ef4444;
+  box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.08);
+}
+
+/* Visibility toggler */
+.password-toggle-btn {
+  position: absolute;
+  right: 12px;
+  bottom: 8px;
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 700;
+  color: #64748b;
+  padding: 4px 8px;
+  border-radius: 5px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.15s ease;
+  user-select: none;
+}
+
+.password-toggle-btn:hover {
+  color: #4f46e5;
+  background-color: #f1f5f9;
+}
+
+/* Password strength segments */
+.password-strength-container {
+  margin-top: 4px;
+}
+
+.password-strength-bar {
+  height: 5px;
+  width: 100%;
+  background-color: #e2e8f0;
+  border-radius: 3px;
+  overflow: hidden;
+  display: flex;
+  gap: 3px;
+}
+
+.password-strength-segment {
+  flex: 1;
+  height: 100%;
+  border-radius: 2px;
+  transition: background-color 0.3s ease;
+}
+
+.password-strength-text {
+  font-size: 11px;
+  font-weight: 800;
+  margin-top: 4px;
+  display: inline-block;
+}
+
+/* Registration checklist */
+.validation-checklist {
+  background-color: rgba(248, 250, 252, 0.85);
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  box-sizing: border-box;
+}
+
+.validation-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: #64748b;
+  font-weight: 600;
+  transition: all 0.2s ease;
+}
+
+.validation-item.valid {
+  color: #0d9488;
+}
+
+.validation-icon {
+  font-size: 13px;
+}
+
+/* Submit button & spinners */
+.auth-submit-btn {
+  width: 100%;
+  padding: 12px;
+  font-weight: 700;
+  font-size: 15px;
+  border-radius: 10px;
+  border: none;
+  background: linear-gradient(135deg, #4f46e5 0%, #3b82f6 100%);
+  color: white;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(79, 70, 229, 0.25);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  transition: all 0.2s ease;
+}
+
+.auth-submit-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 20px rgba(79, 70, 229, 0.35);
+}
+
+.auth-submit-btn:disabled {
+  opacity: 0.75;
+  cursor: not-allowed;
+}
+
+.spinner-svg {
+  animation: spin 1s linear infinite;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.auth-footer {
+  font-size: 13.5px;
+  color: #475569;
+  margin-top: 25px;
+  border-top: 1px solid rgba(0, 0, 0, 0.06);
+  padding-top: 18px;
+}
+
+.auth-footer a {
+  color: #4f46e5;
+  font-weight: 800;
+  transition: color 0.15s;
+}
+
+.auth-footer a:hover {
+  color: #312e81;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
 }

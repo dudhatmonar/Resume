@@ -1,4 +1,4 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
 from app.schemas.job_schema import (
     JobCreate,
@@ -13,6 +13,8 @@ from app.services.job_service import (
     delete_job
 )
 
+from app.middleware.auth_middleware import get_current_user
+
 router = APIRouter(
     prefix="/jobs",
     tags=["Jobs"]
@@ -20,7 +22,7 @@ router = APIRouter(
 
 
 @router.post("/")
-def create(job: JobCreate):
+def create(job: JobCreate, current_user = Depends(get_current_user)):
 
     return create_job(
         job.model_dump()
@@ -28,13 +30,13 @@ def create(job: JobCreate):
 
 
 @router.get("/")
-def get_all():
+def get_all(current_user = Depends(get_current_user)):
 
     return get_jobs()
 
 
 @router.get("/{job_id}")
-def get_single(job_id: str):
+def get_single(job_id: str, current_user = Depends(get_current_user)):
 
     return get_job(job_id)
 
@@ -42,7 +44,8 @@ def get_single(job_id: str):
 @router.put("/{job_id}")
 def update(
     job_id: str,
-    job: JobUpdate
+    job: JobUpdate,
+    current_user = Depends(get_current_user)
 ):
 
     return update_job(
@@ -52,6 +55,6 @@ def update(
 
 
 @router.delete("/{job_id}")
-def delete(job_id: str):
+def delete(job_id: str, current_user = Depends(get_current_user)):
 
     return delete_job(job_id)

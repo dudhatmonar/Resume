@@ -1,8 +1,9 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 from typing import Literal
 
 from app.database.supabase_client import supabase
+from app.middleware.auth_middleware import get_current_user
 
 router = APIRouter(
     prefix="/ats",
@@ -23,7 +24,8 @@ class StatusUpdate(BaseModel):
 @router.patch("/status/{resume_id}")
 def update_status(
     resume_id: str,
-    data: StatusUpdate
+    data: StatusUpdate,
+    current_user = Depends(get_current_user)
 ):
 
     response = (

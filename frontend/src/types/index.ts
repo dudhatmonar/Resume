@@ -53,6 +53,9 @@ export interface ExtractedData {
   skills: string[];
   message: string;
   characters: number;
+  extracted_text?: string;
+  ai_summary?: string;
+  file_url?: string;
 }
 
 // Matching Types
@@ -63,6 +66,7 @@ export interface MatchResult {
   match_score: number;
   matched_skills: string[];
   missing_skills: string[];
+  file_url?: string;
 }
 
 // Ranking Types

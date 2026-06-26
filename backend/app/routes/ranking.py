@@ -1,5 +1,6 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from app.database.supabase_client import supabase
+from app.middleware.auth_middleware import get_current_user
 
 router = APIRouter(
     prefix="/ranking",
@@ -7,7 +8,7 @@ router = APIRouter(
 )
 
 @router.get("/{job_id}")
-def get_ranking(job_id: str):
+def get_ranking(job_id: str, current_user = Depends(get_current_user)):
 
     scores = (
         supabase

@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react';
+import { useEffect } from 'react';
+import { Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import Navbar from '../components/Navbar';
 import JobsPage from './features/JobsPage';
 import ResumesPage from './features/ResumesPage';
@@ -9,7 +10,11 @@ import PipelinePage from './features/PipelinePage';
 type TabType = 'jobs' | 'resumes' | 'matching' | 'ranking' | 'pipeline';
 
 export default function Dashboard() {
-  const [activeTab, setActiveTab] = useState<TabType>('jobs');
+  const location = useLocation();
+  const navigate = useNavigate();
+  
+  const pathParts = location.pathname.split('/');
+  const activeTab = pathParts[2] || 'jobs';
 
   const tabs: { id: TabType; label: string }[] = [
     { id: 'jobs', label: '📋 Jobs' },
@@ -19,35 +24,18 @@ export default function Dashboard() {
     { id: 'pipeline', label: '📊 Pipeline' },
   ];
 
-  // Listen for tab switching events
+  // Listen for tab switching events (for backwards compatibility with internal dispatches)
   useEffect(() => {
     const handleSwitchTab = (event: any) => {
       const newTab = event.detail as TabType;
       if (tabs.some((t) => t.id === newTab)) {
-        setActiveTab(newTab);
+        navigate(`/dashboard/${newTab}`);
       }
     };
 
     window.addEventListener('switchTab', handleSwitchTab);
     return () => window.removeEventListener('switchTab', handleSwitchTab);
-  }, []);
-
-  const renderTabContent = () => {
-    switch (activeTab) {
-      case 'jobs':
-        return <JobsPage />;
-      case 'resumes':
-        return <ResumesPage />;
-      case 'matching':
-        return <MatchingPage />;
-      case 'ranking':
-        return <RankingPage />;
-      case 'pipeline':
-        return <PipelinePage />;
-      default:
-        return <div>Select a tab</div>;
-    }
-  };
+  }, [navigate]);
 
   return (
     <div className="dashboard">
@@ -59,14 +47,23 @@ export default function Dashboard() {
             <button
               key={tab.id}
               className={`tab-button ${activeTab === tab.id ? 'active' : ''}`}
-              onClick={() => setActiveTab(tab.id)}
+              onClick={() => navigate(`/dashboard/${tab.id}`)}
             >
               {tab.label}
             </button>
           ))}
         </div>
 
-        <div className="tab-content">{renderTabContent()}</div>
+        <div className="tab-content">
+          <Routes>
+            <Route path="jobs" element={<JobsPage />} />
+            <Route path="resumes" element={<ResumesPage />} />
+            <Route path="matching" element={<MatchingPage />} />
+            <Route path="ranking" element={<RankingPage />} />
+            <Route path="pipeline" element={<PipelinePage />} />
+            <Route path="*" element={<Navigate to="jobs" replace />} />
+          </Routes>
+        </div>
       </div>
     </div>
   );

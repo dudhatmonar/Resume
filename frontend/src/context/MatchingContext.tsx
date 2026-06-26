@@ -23,12 +23,11 @@ export function MatchingProvider({ children }: { children: React.ReactNode }) {
     setError(null);
 
     try {
-      const results: MatchResult[] = [];
-
-      for (const resumeId of resumeIds) {
-        const response = await api.post<MatchResult>(`/matching/${jobId}/${resumeId}`);
-        results.push(response.data);
-      }
+      const promises = resumeIds.map((resumeId) =>
+        api.post<MatchResult>(`/matching/${jobId}/${resumeId}`)
+      );
+      const responses = await Promise.all(promises);
+      const results = responses.map((response) => response.data);
 
       // Sort by match_score descending
       results.sort((a, b) => b.match_score - a.match_score);

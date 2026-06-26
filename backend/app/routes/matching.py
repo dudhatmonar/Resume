@@ -1,8 +1,9 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
 from app.database.supabase_client import supabase
 from app.ai.matcher import calculate_match_score
 from app.services.matching_service import save_match_result
+from app.middleware.auth_middleware import get_current_user
 
 router = APIRouter(
     prefix="/matching",
@@ -17,7 +18,8 @@ def test():
 @router.post("/{job_id}/{resume_id}")
 def match_candidate(
     job_id: str,
-    resume_id: str
+    resume_id: str,
+    current_user = Depends(get_current_user)
 ):
 
     job = (
@@ -63,9 +65,11 @@ def match_candidate(
     })
 
     return {
+        "resume_id": resume_id,
         "candidate_name": resume_data["candidate_name"],
         "job_title": job_data["title"],
         "match_score": result["score"],
         "matched_skills": result["matched_skills"],
-        "missing_skills": result["missing_skills"]
+        "missing_skills": result["missing_skills"],
+        "file_url": resume_data.get("file_url")
     }

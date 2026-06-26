@@ -1,31 +1,60 @@
 :root {
-  --primary: #2196F3;
-  --primary-dark: #1976D2;
-  --secondary: #757575;
-  --success: #4CAF50;
-  --warning: #FF9800;
-  --danger: #f44336;
-  --light: #f5f5f5;
-  --border: #e0e0e0;
-  --text: #333;
-  --text-secondary: #666;
-  --text-tertiary: #999;
-  --bg: #ffffff;
-
-  --sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen', 'Ubuntu',
-    'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
-  --mono: 'Courier New', Consolas, monospace;
-
-  font: 14px/1.6 var(--sans);
-  color-scheme: light;
-  color: var(--text);
-  background: var(--bg);
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+  --sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --heading: 'Outfit', var(--sans);
+  --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
+/* Unified Theme Design System Tokens */
+:root,
+html[data-theme='light'] {
+  --primary: #4f46e5;
+  --primary-dark: #4338ca;
+  --secondary: #64748b;
+  --success: #10b981;
+  --warning: #f59e0b;
+  --danger: #ef4444;
+  --border: #e2e8f0;
+
+  --bg-app: #f8fafc;
+  --bg-card: #ffffff;
+  --bg-panel: #f1f5f9;
+
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-tertiary: #94a3b8;
+
+  --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+  --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -1px rgba(0, 0, 0, 0.03);
+  --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.05), 0 4px 6px -2px rgba(0, 0, 0, 0.02);
+
+  --color-scheme: light;
+}
+
+html[data-theme='dark'] {
+  --primary: #6366f1;
+  --primary-dark: #4f46e5;
+  --secondary: #475569;
+  --success: #34d399;
+  --warning: #fbbf24;
+  --danger: #f87171;
+  --border: #1e293b;
+
+  --bg-app: #080c14;
+  --bg-card: #0f172a;
+  --bg-panel: #1e293b;
+
+  --text-primary: #f8fafc;
+  --text-secondary: #cbd5e1;
+  --text-tertiary: #64748b;
+
+  --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.3);
+  --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.3), 0 2px 4px -1px rgba(0, 0, 0, 0.2);
+  --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.4), 0 4px 6px -2px rgba(0, 0, 0, 0.3);
+
+  --color-scheme: dark;
+}
+
+/* Global Reset & Base Rules */
 * {
   margin: 0;
   padding: 0;
@@ -38,24 +67,32 @@ body {
   padding: 0;
   height: 100%;
   width: 100%;
-}
-
-body {
   font-family: var(--sans);
-  background-color: #f5f5f5;
-  color: var(--text);
+  background-color: var(--bg-app);
+  color: var(--text-primary);
+  color-scheme: var(--color-scheme);
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 #root {
   display: flex;
   flex-direction: column;
   min-height: 100vh;
+  width: 1126px;
+  max-width: 100%;
+  margin: 0 auto;
+  text-align: center;
+  border-inline: 1px solid var(--border);
+  box-sizing: border-box;
+  background: var(--bg-app);
 }
 
 a {
   text-decoration: none;
   color: var(--primary);
-  transition: color 0.3s ease;
+  transition: color 0.2s ease;
 }
 
 a:hover {
@@ -79,92 +116,23 @@ h3,
 h4,
 h5,
 h6 {
+  font-family: var(--heading);
   font-weight: 600;
   line-height: 1.3;
-}
-
-/* Scrollbar */
-::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
-}
-
-::-webkit-scrollbar-track {
-  background: #f1f1f1;
-}
-
-::-webkit-scrollbar-thumb {
-  background: #888;
-  border-radius: 5px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: #555;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --text: #9ca3af;
-    --text-h: #f3f4f6;
-    --bg: #16171d;
-    --border: #2e303a;
-    --code-bg: #1f2028;
-    --accent: #c084fc;
-    --accent-bg: rgba(192, 132, 252, 0.15);
-    --accent-border: rgba(192, 132, 252, 0.5);
-    --social-bg: rgba(47, 48, 58, 0.5);
-    --shadow:
-      rgba(0, 0, 0, 0.4) 0 10px 15px -3px, rgba(0, 0, 0, 0.25) 0 4px 6px -2px;
-  }
-
-  #social .button-icon {
-    filter: invert(1) brightness(2);
-  }
-}
-
-#root {
-  width: 1126px;
-  max-width: 100%;
-  margin: 0 auto;
-  text-align: center;
-  border-inline: 1px solid var(--border);
-  min-height: 100svh;
-  display: flex;
-  flex-direction: column;
-  box-sizing: border-box;
-}
-
-body {
-  margin: 0;
-}
-
-h1,
-h2 {
-  font-family: var(--heading);
-  font-weight: 500;
-  color: var(--text-h);
+  color: var(--text-primary);
 }
 
 h1 {
   font-size: 56px;
   letter-spacing: -1.68px;
   margin: 32px 0;
-  @media (max-width: 1024px) {
-    font-size: 36px;
-    margin: 20px 0;
-  }
 }
+
 h2 {
   font-size: 24px;
   line-height: 118%;
   letter-spacing: -0.24px;
   margin: 0 0 8px;
-  @media (max-width: 1024px) {
-    font-size: 20px;
-  }
-}
-p {
-  margin: 0;
 }
 
 code,
@@ -172,12 +140,577 @@ code,
   font-family: var(--mono);
   display: inline-flex;
   border-radius: 4px;
-  color: var(--text-h);
+  color: var(--text-primary);
 }
 
 code {
   font-size: 15px;
   line-height: 135%;
   padding: 4px 8px;
-  background: var(--code-bg);
+  background: var(--bg-panel);
+}
+
+/* Global Theme Transition Smoothness */
+body,
+.dashboard,
+.page-container,
+.job-card,
+.ranking-card,
+.match-card,
+.upload-item,
+.modal-content,
+.selected-job-info,
+.selected-resumes,
+.resume-item,
+.results-summary,
+.validation-checklist,
+.ranking-header,
+.ranking-footer,
+.matching-panel,
+.pipeline-board,
+.pipeline-column,
+.column-header,
+.candidate-card,
+.tabs-navigation,
+.tab-button,
+input,
+select,
+textarea,
+button,
+td,
+th,
+tr,
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+p,
+span,
+label {
+  transition: background-color 0.25s ease, border-color 0.25s ease, color 0.25s ease, box-shadow 0.25s ease;
+}
+
+/* Page Containers and Dashboard Overrides */
+.dashboard {
+  background-color: var(--bg-app) !important;
+}
+
+.page-container {
+  background: var(--bg-card) !important;
+  border: 1px solid var(--border) !important;
+  box-shadow: var(--shadow-md) !important;
+}
+
+.page-header {
+  border-bottom: 2px solid var(--border) !important;
+}
+
+.page-header h2 {
+  color: var(--text-primary) !important;
+}
+
+.page-header p {
+  color: var(--text-secondary) !important;
+}
+
+/* Cards & Lists */
+.job-card,
+.ranking-card,
+.match-card,
+.upload-item {
+  background: var(--bg-card) !important;
+  border: 1px solid var(--border) !important;
+  color: var(--text-primary) !important;
+}
+
+.job-card:hover,
+.ranking-card:hover,
+.match-card:hover,
+.upload-item:hover {
+  border-color: var(--primary) !important;
+  box-shadow: var(--shadow-lg) !important;
+}
+
+.job-card h3,
+.ranking-card h4,
+.match-card-header h4,
+.upload-item-header h4 {
+  color: var(--text-primary) !important;
+}
+
+.job-location,
+.job-description,
+.candidate-email,
+.upload-item-meta,
+.empty-state p {
+  color: var(--text-secondary) !important;
+}
+
+.job-meta {
+  border-top: 1px solid var(--border) !important;
+  color: var(--text-tertiary) !important;
+}
+
+/* Rankings & Matching Specifics */
+.ranking-header {
+  background: linear-gradient(135deg, var(--bg-panel) 0%, var(--bg-card) 100%) !important;
+  border-bottom: 1px solid var(--border) !important;
+}
+
+.ranking-footer {
+  background-color: var(--bg-panel) !important;
+  border-top: 1px solid var(--border) !important;
+}
+
+.matching-panel {
+  background-color: var(--bg-panel) !important;
+  border: 1px solid var(--border) !important;
+}
+
+.selected-job-info,
+.selected-resumes,
+.resume-item,
+.results-summary,
+.validation-checklist {
+  background-color: var(--bg-card) !important;
+  border: 1px solid var(--border) !important;
+}
+
+.resume-item {
+  border-left: 4px solid var(--primary) !important;
+}
+
+.selected-job-info {
+  border-left: 4px solid var(--warning) !important;
+}
+
+/* Modals */
+.modal-content {
+  background: var(--bg-card) !important;
+  color: var(--text-primary) !important;
+  box-shadow: var(--shadow-lg) !important;
+}
+
+.modal-header {
+  border-bottom: 1px solid var(--border) !important;
+  background-color: var(--bg-panel) !important;
+}
+
+.modal-footer {
+  border-top: 1px solid var(--border) !important;
+  background-color: var(--bg-panel) !important;
+}
+
+.modal-header h2,
+.modal-header h3 {
+  color: var(--text-primary) !important;
+}
+
+/* Form Inputs */
+input,
+select,
+textarea {
+  background-color: var(--bg-card) !important;
+  color: var(--text-primary) !important;
+  border: 1px solid var(--border) !important;
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  border-color: var(--primary) !important;
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.15) !important;
+}
+
+/* Tables & Grid Matrices */
+table {
+  border: 1px solid var(--border) !important;
+}
+
+thead tr {
+  background-color: var(--bg-panel) !important;
+}
+
+th {
+  color: var(--text-primary) !important;
+  border-bottom: 2px solid var(--border) !important;
+}
+
+td {
+  border-bottom: 1px solid var(--border) !important;
+}
+
+tr {
+  border-bottom: 1px solid var(--border) !important;
+}
+
+/* Scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--bg-app);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-tertiary);
+}
+
+/* ---------------------------------------------------- */
+/* Advanced Dark Mode Text Visibility & Contrast Fixes */
+/* ---------------------------------------------------- */
+
+/* Override Specific Text Types */
+html[data-theme='dark'] h1,
+html[data-theme='dark'] h2,
+html[data-theme='dark'] h3,
+html[data-theme='dark'] h4,
+html[data-theme='dark'] h5,
+html[data-theme='dark'] h6,
+html[data-theme='dark'] strong,
+html[data-theme='dark'] th,
+:root[data-theme='dark'] h1,
+:root[data-theme='dark'] h2,
+:root[data-theme='dark'] h3,
+:root[data-theme='dark'] h4,
+:root[data-theme='dark'] h5,
+:root[data-theme='dark'] h6,
+:root[data-theme='dark'] strong,
+:root[data-theme='dark'] th {
+  color: var(--text-primary) !important;
+}
+
+html[data-theme='dark'] p,
+html[data-theme='dark'] label,
+html[data-theme='dark'] td,
+html[data-theme='dark'] .job-location,
+html[data-theme='dark'] .job-description,
+html[data-theme='dark'] .candidate-email,
+html[data-theme='dark'] .upload-item-meta,
+html[data-theme='dark'] .upload-hint,
+html[data-theme='dark'] .empty-state p,
+html[data-theme='dark'] .profile-contact span,
+html[data-theme='dark'] .results-summary p,
+html[data-theme='dark'] .navbar-user,
+:root[data-theme='dark'] p,
+:root[data-theme='dark'] label,
+:root[data-theme='dark'] td,
+:root[data-theme='dark'] .job-location,
+:root[data-theme='dark'] .job-description,
+:root[data-theme='dark'] .candidate-email,
+:root[data-theme='dark'] .upload-item-meta,
+:root[data-theme='dark'] .upload-hint,
+:root[data-theme='dark'] .empty-state p,
+:root[data-theme='dark'] .profile-contact span,
+:root[data-theme='dark'] .results-summary p,
+:root[data-theme='dark'] .navbar-user {
+  color: var(--text-secondary) !important;
+}
+
+/* Inline Styles Text Colors Overrides */
+html[data-theme='dark'] [style*="color: #0f172a"],
+html[data-theme='dark'] [style*="color: #0F172A"],
+html[data-theme='dark'] [style*="color: #1e293b"],
+html[data-theme='dark'] [style*="color: #1E293B"],
+html[data-theme='dark'] [style*="color: #334155"],
+html[data-theme='dark'] [style*="color: #334155"],
+html[data-theme='dark'] [style*="color: #475569"],
+html[data-theme='dark'] [style*="color: #475569"],
+html[data-theme='dark'] [style*="color: #333"],
+html[data-theme='dark'] [style*="color: #666"],
+html[data-theme='dark'] [style*="color: rgb(15, 23, 42)"],
+html[data-theme='dark'] [style*="color: rgb(15,23,42)"],
+html[data-theme='dark'] [style*="color: rgb(30, 41, 59)"],
+html[data-theme='dark'] [style*="color: rgb(30,41,59)"],
+html[data-theme='dark'] [style*="color: rgb(51, 65, 85)"],
+html[data-theme='dark'] [style*="color: rgb(51,65,85)"],
+html[data-theme='dark'] [style*="color: rgb(71, 85, 105)"],
+html[data-theme='dark'] [style*="color: rgb(71,85,105)"],
+html[data-theme='dark'] [style*="color: rgb(51, 51, 51)"],
+html[data-theme='dark'] [style*="color: rgb(102, 102, 102)"],
+:root[data-theme='dark'] [style*="color: #0f172a"],
+:root[data-theme='dark'] [style*="color: #0F172A"],
+:root[data-theme='dark'] [style*="color: #1e293b"],
+:root[data-theme='dark'] [style*="color: #1E293B"],
+:root[data-theme='dark'] [style*="color: #334155"],
+:root[data-theme='dark'] [style*="color: #475569"],
+:root[data-theme='dark'] [style*="color: rgb(15, 23, 42)"],
+:root[data-theme='dark'] [style*="color: rgb(30, 41, 59)"],
+:root[data-theme='dark'] [style*="color: rgb(51, 65, 85)"],
+:root[data-theme='dark'] [style*="color: rgb(71, 85, 105)"] {
+  color: var(--text-primary) !important;
+}
+
+html[data-theme='dark'] [style*="color: #64748b"],
+html[data-theme='dark'] [style*="color: #64748B"],
+html[data-theme='dark'] [style*="color: rgb(100, 116, 139)"],
+html[data-theme='dark'] [style*="color: rgb(100,116,139)"],
+:root[data-theme='dark'] [style*="color: #64748b"],
+:root[data-theme='dark'] [style*="color: #64748B"],
+:root[data-theme='dark'] [style*="color: rgb(100, 116, 139)"] {
+  color: var(--text-secondary) !important;
+}
+
+/* Container Elements Child Spans & DIVs */
+html[data-theme='dark'] .ranking-job-info span,
+html[data-theme='dark'] .ranking-job-info div,
+html[data-theme='dark'] .dashboard-container span:not(.skill-tag):not(.badge-text):not(.score-value):not(.upload-item-skills):not(.validation-icon),
+html[data-theme='dark'] .dashboard-container div:not([style*="color: rgb"]):not([style*="color: #"]):not(.btn),
+html[data-theme='dark'] .job-card span:not(.skill-tag):not(.skill-more),
+html[data-theme='dark'] .ranking-card span:not(.skill-tag):not(.skill-more):not(.score-value):not(.badge-text),
+html[data-theme='dark'] .match-card span:not(.skill-tag):not(.skill-more):not(.score-value),
+html[data-theme='dark'] .upload-item span:not(.upload-item-skills),
+html[data-theme='dark'] .resume-item span,
+html[data-theme='dark'] .validation-checklist span,
+html[data-theme='dark'] .selected-job-info span,
+html[data-theme='dark'] .selected-resumes span,
+html[data-theme='dark'] .results-summary span,
+html[data-theme='dark'] .form-group span,
+html[data-theme='dark'] .form-group label,
+html[data-theme='dark'] .control-group label {
+  color: var(--text-primary) !important;
+}
+
+html[data-theme='dark'] span.label {
+  color: var(--text-secondary) !important;
+}
+
+html[data-theme='dark'] span.value {
+  color: var(--text-primary) !important;
+}
+
+/* Inline Background Overrides */
+html[data-theme='dark'] [style*="background-color: white"],
+html[data-theme='dark'] [style*="background-color: rgb(255, 255, 255)"],
+html[data-theme='dark'] [style*="background-color: #ffffff"],
+html[data-theme='dark'] [style*="background-color: #FFFFFF"],
+html[data-theme='dark'] [style*="background-color: #f8fafc"],
+html[data-theme='dark'] [style*="background-color: #F8FAFC"],
+html[data-theme='dark'] [style*="background-color: rgb(248, 250, 252)"],
+html[data-theme='dark'] [style*="background: white"],
+html[data-theme='dark'] [style*="background: #ffffff"],
+html[data-theme='dark'] [style*="background: #FFFFFF"],
+html[data-theme='dark'] [style*="background: rgb(255, 255, 255)"] {
+  background-color: var(--bg-card) !important;
+  background-image: none !important;
+}
+
+html[data-theme='dark'] [style*="background-color: #f1f5f9"],
+html[data-theme='dark'] [style*="background-color: #F1F5F9"],
+html[data-theme='dark'] [style*="background-color: #f5f5f5"],
+html[data-theme='dark'] [style*="background-color: #F5F5F5"],
+html[data-theme='dark'] [style*="background-color: rgb(241, 245, 249)"],
+html[data-theme='dark'] [style*="background-color: rgb(245, 245, 245)"] {
+  background-color: var(--bg-panel) !important;
+}
+
+html[data-theme='dark'] tr[style*="background-color: white"],
+html[data-theme='dark'] tr[style*="background-color: rgb(255, 255, 255)"],
+html[data-theme='dark'] tr[style*="background-color: #f8fafc"],
+html[data-theme='dark'] tr[style*="background-color: #F8FAFC"],
+html[data-theme='dark'] tr[style*="background-color: rgb(248, 250, 252)"] {
+  background-color: var(--bg-card) !important;
+}
+
+/* Border Overrides */
+html[data-theme='dark'] [style*="border: 1px solid #cbd5e1"],
+html[data-theme='dark'] [style*="border: 1px solid #CBD5E1"],
+html[data-theme='dark'] [style*="border: 1px solid #e2e8f0"],
+html[data-theme='dark'] [style*="border: 1px solid #E2E8F0"],
+html[data-theme='dark'] [style*="border: 2px dashed #cbd5e1"],
+html[data-theme='dark'] [style*="border: 2px dashed #CBD5E1"],
+html[data-theme='dark'] [style*="border-color: #cbd5e1"],
+html[data-theme='dark'] [style*="border-color: #CBD5E1"],
+html[data-theme='dark'] [style*="border-color: #e2e8f0"],
+html[data-theme='dark'] [style*="border-color: #E2E8F0"] {
+  border-color: var(--border) !important;
+}
+
+/* ---------------------------------------------------- */
+/* Navbar Theme & Pipeline Mode Enhancements            */
+/* ---------------------------------------------------- */
+
+/* Force Navbar Header text to always be white */
+.navbar-brand h1 {
+  color: #ffffff !important;
+}
+
+.navbar-user {
+  color: rgba(255, 255, 255, 0.9) !important;
+}
+
+.navbar .btn-theme {
+  border-color: rgba(255, 255, 255, 0.4) !important;
+  color: #ffffff !important;
+}
+
+.navbar .btn-theme:hover {
+  background-color: rgba(255, 255, 255, 0.1) !important;
+}
+
+/* Direct Page Header Overrides globally */
+html[data-theme='dark'] .page-header h2,
+html[data-theme='dark'] .page-header h2 span,
+html[data-theme='dark'] .page-header p,
+:root[data-theme='dark'] .page-header h2,
+:root[data-theme='dark'] .page-header h2 span,
+:root[data-theme='dark'] .page-header p {
+  color: var(--text-primary) !important;
+}
+
+html[data-theme='dark'] .page-header p,
+:root[data-theme='dark'] .page-header p {
+  color: var(--text-secondary) !important;
+}
+
+/* Force Page Container backgrounds to be dark in dark mode */
+html[data-theme='dark'] .page-container,
+html[data-theme='dark'] [style*="background: #f8fafc"],
+html[data-theme='dark'] [style*="background: rgb(248, 250, 252)"],
+html[data-theme='dark'] .page-container.resumes-page,
+html[data-theme='dark'] .page-container.matching-page,
+html[data-theme='dark'] .page-container.jobs-page,
+html[data-theme='dark'] .page-container.pipeline-page,
+:root[data-theme='dark'] .page-container,
+:root[data-theme='dark'] [style*="background: #f8fafc"],
+:root[data-theme='dark'] [style*="background: rgb(248, 250, 252)"] {
+  background-color: var(--bg-app) !important;
+  background: var(--bg-app) !important;
+}
+
+/* Pipeline Page Dark Mode Overrides */
+html[data-theme='dark'] .pipeline-board {
+  background-color: var(--bg-app) !important;
+  background: var(--bg-app) !important;
+}
+
+html[data-theme='dark'] .pipeline-column {
+  background-color: var(--bg-card) !important;
+  background: var(--bg-card) !important;
+  border-color: var(--border) !important;
+}
+
+html[data-theme='dark'] .column-header {
+  border-bottom-color: var(--border) !important;
+  background-color: var(--bg-panel) !important;
+}
+
+html[data-theme='dark'] .column-header h3 {
+  color: var(--text-primary) !important;
+}
+
+html[data-theme='dark'] .candidate-count {
+  background-color: var(--bg-panel) !important;
+  color: var(--text-primary) !important;
+  border: 1px solid var(--border) !important;
+}
+
+html[data-theme='dark'] .candidate-card {
+  background-color: var(--bg-card) !important;
+  background: var(--bg-card) !important;
+  border-color: var(--border) !important;
+}
+
+html[data-theme='dark'] .candidate-card h4 {
+  color: var(--text-primary) !important;
+}
+
+html[data-theme='dark'] .candidate-card p.candidate-email {
+  color: var(--text-secondary) !important;
+}
+
+html[data-theme='dark'] .empty-column {
+  color: var(--text-tertiary) !important;
+}
+
+/* Pipeline Status Dialog overrides */
+html[data-theme='dark'] .status-dialog-content p {
+  color: var(--text-secondary) !important;
+}
+
+html[data-theme='dark'] .status-dialog-content label {
+  color: var(--text-primary) !important;
+}
+
+/* Dismissible Help Banner Dark Mode adaptation */
+html[data-theme='dark'] [style*="background-color: #eff6ff"],
+html[data-theme='dark'] [style*="background-color: rgb(239, 246, 255)"] {
+  background-color: rgba(37, 99, 235, 0.15) !important;
+  border-color: rgba(37, 99, 235, 0.3) !important;
+}
+
+html[data-theme='dark'] [style*="background-color: #eff6ff"] h4,
+html[data-theme='dark'] [style*="background-color: rgb(239, 246, 255)"] h4,
+html[data-theme='dark'] [style*="background-color: #eff6ff"] p,
+html[data-theme='dark'] [style*="background-color: rgb(239, 246, 255)"] p,
+html[data-theme='dark'] [style*="background-color: #eff6ff"] button,
+html[data-theme='dark'] [style*="background-color: rgb(239, 246, 255)"] button {
+  color: #93c5fd !important;
+}
+
+/* ---------------------------------------------------- */
+/* Navigation Tabs Dark Mode Overrides                 */
+/* ---------------------------------------------------- */
+
+html[data-theme='dark'] .tabs-navigation,
+:root[data-theme='dark'] .tabs-navigation {
+  border-bottom-color: var(--border) !important;
+}
+
+html[data-theme='dark'] .tab-button,
+:root[data-theme='dark'] .tab-button {
+  color: var(--text-secondary) !important;
+}
+
+html[data-theme='dark'] .tab-button:hover,
+:root[data-theme='dark'] .tab-button:hover {
+  color: var(--text-primary) !important;
+  background-color: var(--bg-panel) !important;
+}
+
+html[data-theme='dark'] .tab-button.active,
+:root[data-theme='dark'] .tab-button.active {
+  color: var(--primary) !important;
+  border-bottom-color: var(--primary) !important;
+}
+
+@media (max-width: 1024px) {
+  h1 {
+    font-size: 36px;
+    margin: 20px 0;
+  }
+
+  h2 {
+    font-size: 20px;
+  }
+}
+
+/* ---------------------------------------------------- */
+/* Page Header Card Styling (Light/Night Themes)        */
+/* ---------------------------------------------------- */
+.page-header-div {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--primary);
+  padding: 12px 20px;
+  border-radius: 8px;
+  box-shadow: var(--shadow-sm);
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+html[data-theme='dark'] .page-header-div {
+  background-color: var(--bg-panel) !important;
+  border-color: var(--border) !important;
 }

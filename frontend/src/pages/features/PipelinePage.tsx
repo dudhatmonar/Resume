@@ -1,9 +1,11 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import Loading from '../../components/shared/Loading';
 import ErrorMessage from '../../components/shared/ErrorMessage';
 import ConfirmDialog from '../../components/shared/ConfirmDialog';
 import SkillBadge from '../../components/shared/SkillBadge';
 import Toast from '../../components/shared/Toast';
+import CandidateProfileModal from '../../components/shared/CandidateProfileModal';
+import { useATS } from '../../context/MatchingContext';
 import type { ExtractedData, ResumeStatus } from '../../types';
 
 type PipelineStage = ResumeStatus;
@@ -39,6 +41,24 @@ export default function PipelinePage() {
   const [error, setError] = useState<string | null>(null);
   const [showToast, setShowToast] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
+  const [profileModalCandidate, setProfileModalCandidate] = useState<PipelineCandidate | null>(null);
+
+  const { updateStatus } = useATS();
+  const [showHelp, setShowHelp] = useState(true);
+  const [showStats, setShowStats] = useState(true);
+  const [pipelineSearch, setPipelineSearch] = useState('');
+
+  // Calculate dynamic stats
+  const stats = useMemo(() => {
+    const total = Object.values(stageCandidates).flat().length;
+    const active = (stageCandidates.Applied?.length || 0) +
+      (stageCandidates.Screening?.length || 0) +
+      (stageCandidates.Shortlisted?.length || 0) +
+      (stageCandidates.Interview?.length || 0);
+    const hired = stageCandidates.Selected?.length || 0;
+    const conversionRate = total > 0 ? (hired / total) * 100 : 0;
+    return { total, active, hired, conversionRate };
+  }, [stageCandidates]);
 
   // Load candidates from localStorage and initialize pipeline
   useEffect(() => {
@@ -91,7 +111,7 @@ export default function PipelinePage() {
   useEffect(() => {
     const handleCandidateUploaded = (event: any) => {
       const newCandidate: ExtractedData = event.detail;
-      
+
       const pipelineCandidate: PipelineCandidate = {
         ...newCandidate,
         id: newCandidate.resume_id || `candidate-${Date.now()}`,
@@ -138,7 +158,7 @@ export default function PipelinePage() {
     window.addEventListener('candidateUploaded', handleCandidateUploaded);
     window.addEventListener('candidateRemoved', handleCandidateRemoved);
     window.addEventListener('pipelineUpdated', handlePipelineUpdated);
-    
+
     return () => {
       window.removeEventListener('candidateUploaded', handleCandidateUploaded);
       window.removeEventListener('candidateRemoved', handleCandidateRemoved);
@@ -151,31 +171,18 @@ export default function PipelinePage() {
     localStorage.setItem('pipeline', JSON.stringify(newData));
   };
 
-  const handleCandidateClick = (candidate: PipelineCandidate) => {
-    setSelectedCandidate(candidate);
-    setNewStatus(candidate.status);
-  };
-
-  const handleMoveToInterview = (candidate: PipelineCandidate) => {
-    if (candidate.status === 'Interview') {
-      setToastMessage('Already in Interview stage');
-      setShowToast(true);
-      return;
-    }
-    handleStatusChange(candidate, 'Interview');
-  };
-
-  const handleReject = (candidate: PipelineCandidate) => {
-    if (candidate.status === 'Rejected') {
-      setToastMessage('Already rejected');
-      setShowToast(true);
-      return;
-    }
-    handleStatusChange(candidate, 'Rejected');
-  };
-
-  const handleStatusChange = (candidate: PipelineCandidate, newStat: PipelineStage) => {
+  const handleStatusChange = async (candidate: PipelineCandidate, newStat: PipelineStage) => {
     const oldStatus = candidate.status as PipelineStage;
+
+    // Update in Backend Database
+    try {
+      const idToUpdate = candidate.resume_id || candidate.id;
+      if (idToUpdate && !idToUpdate.startsWith('candidate-')) {
+        await updateStatus(idToUpdate, newStat);
+      }
+    } catch (err) {
+      console.error("Backend status update failed:", err);
+    }
 
     const updated = { ...stageCandidates };
     updated[oldStatus] = updated[oldStatus].filter((c) => c.id !== candidate.id);
@@ -191,6 +198,15 @@ export default function PipelinePage() {
     setSelectedCandidate(null);
   };
 
+  const handleReject = (candidate: PipelineCandidate) => {
+    if (candidate.status === 'Rejected') {
+      setToastMessage('Already rejected');
+      setShowToast(true);
+      return;
+    }
+    handleStatusChange(candidate, 'Rejected');
+  };
+
   const handleDragStart = (candidate: PipelineCandidate) => {
     setDraggedCandidate(candidate);
   };
@@ -204,13 +220,24 @@ export default function PipelinePage() {
     e.currentTarget.classList.remove('drag-over');
   };
 
-  const handleDropOnStage = (stage: PipelineStage, e: React.DragEvent) => {
+  const handleDropOnStage = async (stage: PipelineStage, e: React.DragEvent) => {
     e.preventDefault();
     e.currentTarget.classList.remove('drag-over');
 
     if (!draggedCandidate || draggedCandidate.status === stage) return;
 
     const oldStatus = draggedCandidate.status as PipelineStage;
+
+    // Update in Backend Database
+    try {
+      const idToUpdate = draggedCandidate.resume_id || draggedCandidate.id;
+      if (idToUpdate && !idToUpdate.startsWith('candidate-')) {
+        await updateStatus(idToUpdate, stage);
+      }
+    } catch (err) {
+      console.error("Backend status update failed:", err);
+    }
+
     const updated = { ...stageCandidates };
 
     updated[oldStatus] = updated[oldStatus].filter((c) => c.id !== draggedCandidate.id);
@@ -226,90 +253,209 @@ export default function PipelinePage() {
   };
 
   return (
-    <div className="page-container pipeline-page">
-      <div className="page-header">
-        <h2>Hiring Pipeline</h2>
-        <p>Manage candidates through each stage of the hiring process</p>
+    <div className="page-container pipeline-page" style={{ paddingBottom: '40px' }}>
+      <div className="page-header" style={{ marginBottom: '15px' }}>
+        <div className='page-header-div'>
+          <h2>📊 AI Hiring Pipeline</h2>
+          <p>Manage candidates through each stage of the AI-powered hiring process</p>
+        </div>
       </div>
 
       {error && <ErrorMessage message={error} />}
 
+      {/* Dismissible Help Banner */}
+      {showHelp && (
+        <div style={{ backgroundColor: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '12px', padding: '16px 20px', marginBottom: '20px', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', boxShadow: '0 2px 4px rgba(0,0,0,0.02)' }}>
+          <div style={{ marginRight: '15px' }}>
+            <h4 style={{ color: '#1e3a8a', margin: '0 0 6px 0', fontSize: '15px', fontWeight: '600' }}>💡 What is the Hiring Pipeline?</h4>
+            <p style={{ color: '#1e40af', margin: 0, fontSize: '13.5px', lineHeight: '1.5' }}>
+              This board visualizes candidate progression. Easily update statuses by <strong>dragging and dropping</strong> cards to other columns, or by clicking the quick-action buttons on the cards. Status changes are automatically synchronized with candidates' database profiles.
+            </p>
+          </div>
+          <button
+            onClick={() => setShowHelp(false)}
+            style={{ background: 'transparent', border: 'none', color: '#1e40af', fontSize: '16px', fontWeight: 'bold', cursor: 'pointer', opacity: 0.6 }}
+          >
+            &times;
+          </button>
+        </div>
+      )}
+
+      {/* Analytics Dashboard & Search Bar */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '15px', marginBottom: '25px' }}>
+        {/* Toggle Stats Link */}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <button
+            onClick={() => setShowStats(!showStats)}
+            style={{ background: 'none', border: 'none', color: '#2563eb', fontWeight: '600', cursor: 'pointer', fontSize: '13px', padding: 0 }}
+          >
+            {showStats ? 'Hide Pipeline Analytics ▲' : 'Show Pipeline Analytics ▼'}
+          </button>
+
+          {/* Column Search Bar */}
+          <div style={{ width: '300px' }}>
+            <input
+              type="text"
+              placeholder="Search candidate name or skill..."
+              value={pipelineSearch}
+              onChange={(e) => setPipelineSearch(e.target.value)}
+              style={{ width: '100%', padding: '8px 12px', border: '1px solid var(--border)', borderRadius: '8px', fontSize: '13.5px', outline: 'none' }}
+            />
+          </div>
+        </div>
+
+        {/* Stats Dashboard Grid */}
+        {showStats && !loading && (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '15px', animation: 'fadeIn 0.2s ease-out' }}>
+            <div style={{ backgroundColor: 'white', border: '1px solid #e2e8f0', padding: '16px', borderRadius: '12px', textAlign: 'center', boxShadow: '0 1px 3px rgba(0,0,0,0.02)' }}>
+              <div style={{ fontSize: '13px', color: '#64748b', fontWeight: '600' }}>TOTAL CANDIDATES</div>
+              <div style={{ fontSize: '28px', fontWeight: 'bold', color: '#1e293b', marginTop: '6px' }}>{stats.total}</div>
+            </div>
+            <div style={{ backgroundColor: 'white', border: '1px solid #e2e8f0', padding: '16px', borderRadius: '12px', textAlign: 'center', boxShadow: '0 1px 3px rgba(0,0,0,0.02)' }}>
+              <div style={{ fontSize: '13px', color: '#64748b', fontWeight: '600' }}>ACTIVE PIPELINE</div>
+              <div style={{ fontSize: '28px', fontWeight: 'bold', color: '#2563eb', marginTop: '6px' }}>{stats.active}</div>
+            </div>
+            <div style={{ backgroundColor: 'white', border: '1px solid #e2e8f0', padding: '16px', borderRadius: '12px', textAlign: 'center', boxShadow: '0 1px 3px rgba(0,0,0,0.02)' }}>
+              <div style={{ fontSize: '13px', color: '#64748b', fontWeight: '600' }}>TOTAL SELECTED (HIRES)</div>
+              <div style={{ fontSize: '28px', fontWeight: 'bold', color: '#10b981', marginTop: '6px' }}>{stats.hired}</div>
+            </div>
+            <div style={{ backgroundColor: 'white', border: '1px solid #e2e8f0', padding: '16px', borderRadius: '12px', textAlign: 'center', boxShadow: '0 1px 3px rgba(0,0,0,0.02)' }}>
+              <div style={{ fontSize: '13px', color: '#64748b', fontWeight: '600' }}>HIRE CONVERSION RATE</div>
+              <div style={{ fontSize: '28px', fontWeight: 'bold', color: '#8b5cf6', marginTop: '6px' }}>{stats.conversionRate.toFixed(1)}%</div>
+            </div>
+          </div>
+        )}
+      </div>
+
       {loading && <Loading />}
 
       <div className="pipeline-board">
-        {PIPELINE_STAGES.map((stage) => (
-          <div
-            key={stage.id}
-            className="pipeline-column"
-            onDragOver={handleDragOver}
-            onDragLeave={handleDragLeave}
-            onDrop={(e) => handleDropOnStage(stage.id, e)}
-          >
-            <div className="column-header" style={{ borderColor: stage.color }}>
-              <h3>{stage.label}</h3>
-              <span className="candidate-count">{stageCandidates[stage.id].length}</span>
-            </div>
+        {PIPELINE_STAGES.map((stage) => {
+          // Filter candidate list based on search query
+          const filteredList = stageCandidates[stage.id].filter(
+            c => c.candidate_name.toLowerCase().includes(pipelineSearch.toLowerCase()) ||
+              c.skills?.some(s => s.toLowerCase().includes(pipelineSearch.toLowerCase()))
+          );
 
-            <div className="column-content">
-              {stageCandidates[stage.id].map((candidate) => (
-                <div
-                  key={candidate.id}
-                  className="candidate-card"
-                  draggable
-                  onDragStart={() => handleDragStart(candidate)}
-                  style={{ borderLeftColor: stage.color }}
-                >
-                  <h4>{candidate.candidate_name}</h4>
-                  <p className="candidate-email">{candidate.email || 'N/A'}</p>
+          return (
+            <div
+              key={stage.id}
+              className="pipeline-column"
+              onDragOver={handleDragOver}
+              onDragLeave={handleDragLeave}
+              onDrop={(e) => handleDropOnStage(stage.id, e)}
+            >
+              <div className="column-header" style={{ borderColor: stage.color }}>
+                <h3>{stage.label}</h3>
+                <span className="candidate-count">{filteredList.length}</span>
+              </div>
 
-                  {(candidate.skills || []).length > 0 && (
-                    <div className="candidate-skills">
-                      {(candidate.skills || []).slice(0, 2).map((skill: string) => (
-                        <SkillBadge key={skill} skill={skill} type="default" />
-                      ))}
-                      {(candidate.skills || []).length > 2 && (
-                        <span className="skill-badge-more">
-                          +{(candidate.skills?.length || 0) - 2}
-                        </span>
+              <div className="column-content">
+                {filteredList.map((candidate) => (
+                  <div
+                    key={candidate.id}
+                    className="candidate-card"
+                    draggable
+                    onDragStart={() => handleDragStart(candidate)}
+                    style={{ borderLeftColor: stage.color }}
+                  >
+                    <h4>{candidate.candidate_name}</h4>
+                    <p className="candidate-email">{candidate.email || 'N/A'}</p>
+
+                    {(candidate.skills || []).length > 0 && (
+                      <div className="candidate-skills">
+                        {(candidate.skills || []).slice(0, 2).map((skill: string) => (
+                          <SkillBadge key={skill} skill={skill} type="default" />
+                        ))}
+                        {(candidate.skills || []).length > 2 && (
+                          <span className="skill-badge-more">
+                            +{(candidate.skills?.length || 0) - 2}
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Context-aware dynamic actions */}
+                    <div className="card-actions" style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '12px' }}>
+                      <div style={{ display: 'flex', gap: '6px' }}>
+                        <button
+                          className="btn btn-sm btn-primary"
+                          onClick={() => setProfileModalCandidate(candidate)}
+                          style={{ flex: 1, padding: '4px 8px', fontSize: '11px' }}
+                        >
+                          Profile
+                        </button>
+
+                        {candidate.status === 'Applied' && (
+                          <button
+                            className="btn btn-sm"
+                            onClick={() => handleStatusChange(candidate, 'Screening')}
+                            style={{ flex: 1.3, padding: '4px 8px', fontSize: '11px', backgroundColor: '#FF9800', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: '500' }}
+                          >
+                            Screening 🔍
+                          </button>
+                        )}
+                        {candidate.status === 'Screening' && (
+                          <button
+                            className="btn btn-sm"
+                            onClick={() => handleStatusChange(candidate, 'Shortlisted')}
+                            style={{ flex: 1.3, padding: '4px 8px', fontSize: '11px', backgroundColor: '#9C27B0', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: '500' }}
+                          >
+                            Shortlist ⭐
+                          </button>
+                        )}
+                        {candidate.status === 'Shortlisted' && (
+                          <button
+                            className="btn btn-sm"
+                            onClick={() => handleStatusChange(candidate, 'Interview')}
+                            style={{ flex: 1.3, padding: '4px 8px', fontSize: '11px', backgroundColor: '#00BCD4', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: '500' }}
+                          >
+                            Interview 💬
+                          </button>
+                        )}
+                        {candidate.status === 'Interview' && (
+                          <button
+                            className="btn btn-sm"
+                            onClick={() => handleStatusChange(candidate, 'Selected')}
+                            style={{ flex: 1.3, padding: '4px 8px', fontSize: '11px', backgroundColor: '#4CAF50', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: '500' }}
+                          >
+                            Select ✅
+                          </button>
+                        )}
+                        {(candidate.status === 'Selected' || candidate.status === 'Rejected') && (
+                          <button
+                            className="btn btn-sm"
+                            onClick={() => handleStatusChange(candidate, 'Applied')}
+                            style={{ flex: 1.3, padding: '4px 8px', fontSize: '11px', backgroundColor: '#64748b', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: '500' }}
+                          >
+                            Re-apply 📋
+                          </button>
+                        )}
+                      </div>
+
+                      {candidate.status !== 'Rejected' && candidate.status !== 'Selected' && (
+                        <button
+                          className="btn btn-sm btn-danger"
+                          onClick={() => handleReject(candidate)}
+                          style={{ width: '100%', padding: '4px 8px', fontSize: '11px' }}
+                        >
+                          Reject Candidate ❌
+                        </button>
                       )}
                     </div>
-                  )}
-
-                  <div className="card-actions">
-                    <button
-                      className="btn btn-sm btn-primary"
-                      onClick={() => {
-                        handleCandidateClick(candidate);
-                        setShowStatusDialog(true);
-                      }}
-                    >
-                      View Full Profile
-                    </button>
-                    <button
-                      className="btn btn-sm btn-secondary"
-                      onClick={() => handleMoveToInterview(candidate)}
-                    >
-                      Move to Interview
-                    </button>
-                    <button
-                      className="btn btn-sm btn-danger"
-                      onClick={() => handleReject(candidate)}
-                    >
-                      Reject
-                    </button>
                   </div>
-                </div>
-              ))}
+                ))}
 
-              {stageCandidates[stage.id].length === 0 && (
-                <div className="empty-column">
-                  <p>No candidates</p>
-                  <small>Drag and drop candidates here</small>
-                </div>
-              )}
+                {filteredList.length === 0 && (
+                  <div className="empty-column">
+                    <p>No candidates</p>
+                    <small>Drag cards or update status</small>
+                  </div>
+                )}
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
 
       {/* Status Change Dialog */}
@@ -363,6 +509,12 @@ export default function PipelinePage() {
           onClose={() => setShowToast(false)}
         />
       )}
+
+      <CandidateProfileModal
+        isOpen={!!profileModalCandidate}
+        onClose={() => setProfileModalCandidate(null)}
+        candidate={profileModalCandidate}
+      />
     </div>
   );
 }
