@@ -76,6 +76,7 @@
     padding: 0 40px;
   }
 }
+.dashboard-card {
     width:320px;
     background:white;
     padding:30px;
@@ -105,3 +106,28 @@
     color:#64748b;
     line-height:1.5;
 }
+
+/* Mobile responsive styles for Dashboard */
+@media (max-width: 768px) {
+  .dashboard-container {
+    padding: 12px 0;
+    gap: 12px;
+  }
+  .tabs-navigation {
+    padding: 0 10px;
+    gap: 6px;
+    overflow-x: auto;
+    scrollbar-width: none; /* Hide standard Firefox scrollbar */
+    -webkit-overflow-scrolling: touch;
+  }
+  .tabs-navigation::-webkit-scrollbar {
+    display: none; /* Hide Chrome/Safari scrollbar */
+  }
+  .tab-button {
+    padding: 10px 14px;
+    font-size: 13.5px;
+  }
+  .tab-content {
+    padding: 0 10px;
+  }
+}

@@ -460,3 +460,26 @@ body {
   font-size: 32px;
   font-weight: 700;
 }
+
+@media (max-width: 480px) {
+  .profile-header {
+    flex-direction: column !important;
+    align-items: center !important;
+    text-align: center !important;
+    gap: 12px !important;
+  }
+  .profile-contact {
+    align-items: center !important;
+  }
+  .modal-footer {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 8px !important;
+  }
+  .modal-footer button,
+  .modal-footer .btn {
+    width: 100% !important;
+    margin-right: 0 !important;
+  }
+}
+

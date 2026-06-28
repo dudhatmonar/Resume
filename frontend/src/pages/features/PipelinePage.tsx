@@ -254,7 +254,7 @@ export default function PipelinePage() {
 
   return (
     <div className="page-container pipeline-page" style={{ paddingBottom: '40px' }}>
-      <div className="page-header" style={{ marginBottom: '15px' }}>
+      <div className="page-header responsive-header" style={{ marginBottom: '15px' }}>
         <div className='page-header-div'>
           <h2>📊 AI Hiring Pipeline</h2>
           <p>Manage candidates through each stage of the AI-powered hiring process</p>
@@ -265,8 +265,8 @@ export default function PipelinePage() {
 
       {/* Dismissible Help Banner */}
       {showHelp && (
-        <div style={{ backgroundColor: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '12px', padding: '16px 20px', marginBottom: '20px', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', boxShadow: '0 2px 4px rgba(0,0,0,0.02)' }}>
-          <div style={{ marginRight: '15px' }}>
+        <div style={{ backgroundColor: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '12px', padding: '16px 20px', marginBottom: '20px', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', boxShadow: '0 2px 4px rgba(0,0,0,0.02)', flexWrap: 'wrap', gap: '10px' }}>
+          <div style={{ marginRight: '15px', flex: 1, minWidth: '240px' }}>
             <h4 style={{ color: '#1e3a8a', margin: '0 0 6px 0', fontSize: '15px', fontWeight: '600' }}>💡 What is the Hiring Pipeline?</h4>
             <p style={{ color: '#1e40af', margin: 0, fontSize: '13.5px', lineHeight: '1.5' }}>
               This board visualizes candidate progression. Easily update statuses by <strong>dragging and dropping</strong> cards to other columns, or by clicking the quick-action buttons on the cards. Status changes are automatically synchronized with candidates' database profiles.
@@ -284,7 +284,7 @@ export default function PipelinePage() {
       {/* Analytics Dashboard & Search Bar */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: '15px', marginBottom: '25px' }}>
         {/* Toggle Stats Link */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div className="responsive-flex-row" style={{ width: '100%' }}>
           <button
             onClick={() => setShowStats(!showStats)}
             style={{ background: 'none', border: 'none', color: '#2563eb', fontWeight: '600', cursor: 'pointer', fontSize: '13px', padding: 0 }}
@@ -293,7 +293,7 @@ export default function PipelinePage() {
           </button>
 
           {/* Column Search Bar */}
-          <div style={{ width: '300px' }}>
+          <div className="pipeline-search-container" style={{ width: '300px', maxWidth: '100%' }}>
             <input
               type="text"
               placeholder="Search candidate name or skill..."

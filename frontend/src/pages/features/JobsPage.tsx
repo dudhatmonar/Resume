@@ -164,7 +164,7 @@ export default function JobsPage() {
   return (
     <div className="page-container jobs-page" style={{ paddingBottom: '50px', backgroundColor: 'var(--bg-app)', minHeight: '100vh', borderRadius: 0 }}>
       {/* Header Banner */}
-      <div className="page-header" style={{ borderBottom: '1px solid var(--border)', paddingBottom: '20px', marginBottom: '25px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <div className="page-header responsive-header" style={{ borderBottom: '1px solid var(--border)', paddingBottom: '20px', marginBottom: '25px' }}>
         <div className='page-header-div'>
           <h2 style={{ fontSize: '24px', fontWeight: '800', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px' }}>
             <span>💼</span> AI Job Specifications
@@ -174,7 +174,7 @@ export default function JobsPage() {
         <button
           className="btn btn-primary"
           onClick={() => setShowCreateForm(true)}
-          style={{ padding: '10px 20px', borderRadius: '8px', fontWeight: '700', fontSize: '13px', display: 'flex', alignItems: 'center', gap: '6px' }}
+          style={{ padding: '10px 20px', borderRadius: '8px', fontWeight: '700', fontSize: '13px', display: 'flex', alignItems: 'center', gap: '6px', alignSelf: 'flex-start' }}
         >
           ➕ Define New Job
         </button>
@@ -331,7 +331,7 @@ export default function JobsPage() {
           </button>
         </div>
       ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(360px, 1fr))', gap: '20px' }}>
+        <div className="jobs-grid">
           {filteredJobs.map((job) => {
             const isExpanded = expandedJobId === job.id;
             const matchCount = getMatchCount(job.required_skills);
@@ -419,12 +419,11 @@ export default function JobsPage() {
                 {isExpanded && (
                   <div
                     onClick={(e) => e.stopPropagation()}
+                    className="responsive-card-actions"
                     style={{
                       marginTop: '8px',
                       paddingTop: '12px',
                       borderTop: '1px solid var(--border)',
-                      display: 'flex',
-                      gap: '8px',
                       animation: 'fadeIn 0.15s ease-out'
                     }}
                   >

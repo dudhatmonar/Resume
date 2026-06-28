@@ -142,7 +142,7 @@ export default function CreateJobForm({ onSuccess }: CreateJobFormProps) {
         </div>
 
         {/* Location & Experience row */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+        <div className="form-grid-2col">
           <div className="form-group" style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
             <label htmlFor="location" style={{ fontSize: '12px', fontWeight: '700', color: '#334155' }}>Location <span style={{ color: '#ef4444' }}>*</span></label>
             <input

@@ -45,11 +45,14 @@ else:
         "http://127.0.0.1:5174"
     ]
 
+# Include production Vercel domain in allow_origins list
+vercel_origin = "https://resume-63h7.vercel.app"
+if vercel_origin not in allow_origins:
+    allow_origins.append(vercel_origin)
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "https://resume-63h7.vercel.app",
-    ],
+    allow_origins=allow_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

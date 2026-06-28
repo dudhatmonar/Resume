@@ -385,7 +385,7 @@ export default function ResumesPage() {
   return (
     <div className="page-container resumes-page" style={{ paddingBottom: '70px', background: '#f8fafc', minHeight: '100vh', borderRadius: 0 }}>
       {/* Header Banner */}
-      <div className="page-header" style={{ borderBottom: '1px solid #e2e8f0', paddingBottom: '20px', marginBottom: '25px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <div className="page-header responsive-header" style={{ borderBottom: '1px solid #e2e8f0', paddingBottom: '20px', marginBottom: '25px' }}>
         <div className='page-header-div'>
           <h2 style={{ fontSize: '24px', fontWeight: '800', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px' }}>
             <span>📄</span> Talent Pool Management
@@ -426,7 +426,7 @@ export default function ResumesPage() {
         </div>
 
         {/* Duplicate Policy Config */}
-        <div style={{ marginTop: '15px', display: 'flex', alignItems: 'center', gap: '8px', justifyContent: 'center', fontSize: '12px', borderTop: '1px solid #f1f5f9', paddingTop: '12px' }}>
+        <div className="responsive-flex-row" style={{ marginTop: '15px', justifyContent: 'center', fontSize: '12px', borderTop: '1px solid #f1f5f9', paddingTop: '12px', gap: '8px' }}>
           <span style={{ color: '#475569', fontWeight: '700' }}>Collision Policy:</span>
           <select
             value={duplicatePolicy}
@@ -508,7 +508,7 @@ export default function ResumesPage() {
                 placeholder="Search candidates, emails, skills..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                style={{ padding: '8px 12px', border: '1px solid #cbd5e1', borderRadius: '8px', fontSize: '13px', outline: 'none', width: '280px' }}
+                style={{ padding: '8px 12px', border: '1px solid #cbd5e1', borderRadius: '8px', fontSize: '13px', outline: 'none', width: '280px', maxWidth: '100%' }}
               />
 
               {/* Complete contact details toggle */}
@@ -544,11 +544,11 @@ export default function ResumesPage() {
 
       {/* Batch Operations Actions Bar */}
       {selectedCandidateNames.length > 0 && (
-        <div style={{ backgroundColor: '#0f172a', padding: '12px 20px', borderRadius: '12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', border: '1px solid #334155', animation: 'fadeIn 0.2s ease-out' }}>
+        <div className="responsive-batch-bar">
           <div style={{ color: 'white', fontSize: '13px', fontWeight: '700' }}>
             Batch Selection: {selectedCandidateNames.length} Candidate{selectedCandidateNames.length !== 1 ? 's' : ''} Checked
           </div>
-          <div style={{ display: 'flex', gap: '8px' }}>
+          <div className="btn-group" style={{ display: 'flex', gap: '8px' }}>
             <button
               onClick={handleClearBatchSelection}
               style={{ padding: '6px 12px', border: 'none', background: 'transparent', color: '#94a3b8', fontSize: '12px', cursor: 'pointer', fontWeight: '700' }}
@@ -586,7 +586,7 @@ export default function ResumesPage() {
             </div>
           </div>
 
-          <div className="candidates-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(360px, 1fr))', gap: '20px' }}>
+          <div className="candidates-grid">
             {filteredCandidates.map((candidate) => {
               const isSelected = selectedCandidateNames.includes(candidate.candidate_name);
               const stage = getCandidatePipelineStage(candidate.resume_id);
@@ -694,7 +694,7 @@ export default function ResumesPage() {
                   </div>
 
                   {/* Actions buttons */}
-                  <div className="candidate-card-actions" style={{ display: 'flex', gap: '8px', marginTop: '15px', borderTop: '1px solid #f1f5f9', paddingTop: '12px' }}>
+                  <div className="candidate-card-actions responsive-card-actions" style={{ marginTop: '15px', borderTop: '1px solid #f1f5f9', paddingTop: '12px' }}>
                     <button
                       className="btn btn-primary btn-sm"
                       onClick={() => {

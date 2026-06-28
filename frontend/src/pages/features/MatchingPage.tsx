@@ -521,7 +521,7 @@ export default function MatchingPage() {
   return (
     <div className="page-container matching-page" style={{ paddingBottom: '70px', background: '#f8fafc', minHeight: '100vh', borderRadius: 0 }}>
       {/* Header Banner */}
-      <div className="page-header" style={{ borderBottom: '1px solid #e2e8f0', paddingBottom: '20px', marginBottom: '25px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <div className="page-header responsive-header" style={{ borderBottom: '1px solid #e2e8f0', paddingBottom: '20px', marginBottom: '25px' }}>
         <div className='page-header-div'>
           <h2 style={{ fontSize: '24px', fontWeight: '800', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px' }}>
             <span>🧠</span> Advanced Match Cockpit
@@ -533,10 +533,10 @@ export default function MatchingPage() {
       {error && <ErrorMessage message={error} />}
 
       {/* Main Cockpit Workspace */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(12, 1fr)', gap: '20px' }}>
+      <div className="responsive-grid-12">
 
         {/* Left Side Column: Config & Selection Panel */}
-        <div style={{ gridColumn: 'span 4', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+        <div className="col-span-4" style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
 
           {/* Section 1: Choose Job */}
           <div style={{ backgroundColor: 'white', border: '1px solid #e2e8f0', borderRadius: '16px', padding: '20px', boxShadow: '0 1px 3px rgba(0,0,0,0.02)' }}>
@@ -674,7 +674,7 @@ export default function MatchingPage() {
         </div>
 
         {/* Right Side Column: Dynamic Results Dashboard */}
-        <div style={{ gridColumn: 'span 8', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+        <div className="col-span-8" style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
 
           {/* Results Control Dashboard Bar */}
           {weightedMatchResults.length > 0 && (
@@ -694,7 +694,7 @@ export default function MatchingPage() {
               </div>
 
               {/* Slider, Search and Tier Filters */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: '20px', borderTop: '1px solid #f1f5f9', paddingTop: '15px' }}>
+              <div className="form-grid-2col" style={{ borderTop: '1px solid #f1f5f9', paddingTop: '15px' }}>
                 {/* Score Slider */}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', fontWeight: '700', color: '#475569' }}>
@@ -725,7 +725,7 @@ export default function MatchingPage() {
               </div>
 
               {/* Tier Filter Tabs */}
-              <div style={{ display: 'flex', gap: '8px', borderTop: '1px solid #f1f5f9', paddingTop: '12px' }}>
+              <div className="tier-filter-tabs" style={{ borderTop: '1px solid #f1f5f9', paddingTop: '12px' }}>
                 {(['All', 'Top', 'Strong', 'Potential'] as const).map((tier) => {
                   const isActive = selectedTierFilter === tier;
                   const label = tier === 'All' ? 'All Candidates' : (tier === 'Top' ? '⭐ Top (80%+)' : (tier === 'Strong' ? '⚡ Strong (50%-80%)' : 'Potential (<50%)'));
@@ -844,7 +844,7 @@ export default function MatchingPage() {
                   </div>
 
                   {/* Dynamic Skill Details columns */}
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px', paddingLeft: '6px' }}>
+                  <div className="form-grid-2col" style={{ paddingLeft: '6px' }}>
                     <div style={{ backgroundColor: '#fafafa', border: '1px solid #f0f0f0', borderRadius: '10px', padding: '12px' }}>
                       <div style={{ fontSize: '11px', fontWeight: '700', color: '#16a34a', marginBottom: '6px', textTransform: 'uppercase' }}>Matched Core ({result.matched_skills.length})</div>
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
@@ -888,8 +888,8 @@ export default function MatchingPage() {
                   )}
 
                   {/* Card Actions Footer */}
-                  <div style={{ borderTop: '1px solid #f1f5f9', paddingTop: '12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingLeft: '6px' }}>
-                    <div style={{ display: 'flex', gap: '8px' }}>
+                  <div className="responsive-flex-row" style={{ borderTop: '1px solid #f1f5f9', paddingTop: '12px', paddingLeft: '6px' }}>
+                    <div className="responsive-card-actions">
                       <button
                         onClick={() => {
                           if (result.file_url) {
@@ -995,8 +995,8 @@ export default function MatchingPage() {
               </button>
             </div>
 
-            <div style={{ padding: '24px', overflowY: 'auto', flex: 1 }}>
-              <div style={{ display: 'grid', gridTemplateColumns: `150px repeat(${comparisonDataList.length}, 1fr)`, gap: '15px' }}>
+            <div style={{ padding: '24px', overflowY: 'auto', overflowX: 'auto', flex: 1 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: `150px repeat(${comparisonDataList.length}, minmax(180px, 1fr))`, gap: '15px', minWidth: '600px' }}>
 
                 {/* Header Profile Row */}
                 <div style={{ fontWeight: '700', color: '#64748b', fontSize: '11px', textTransform: 'uppercase', display: 'flex', alignItems: 'center', borderBottom: '1px solid #f1f5f9', paddingBottom: '10px' }}>Candidate Name</div>

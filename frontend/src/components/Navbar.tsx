@@ -2,6 +2,7 @@ import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { useNavigate } from 'react-router-dom';
 import { useEffect } from 'react';
+import './Navbar.css';
 
 export default function Navbar() {
   const { user, logout } = useAuth();
@@ -21,7 +22,11 @@ export default function Navbar() {
     <nav className="navbar">
       <div className="navbar-container">
         <div className="navbar-brand">
-          <h1>✨ AI Resume Screener & Ranker</h1>
+          <h1>
+            <span>✨ </span>
+            <span className="brand-title-full">AI Resume Screener & Ranker</span>
+            <span className="brand-title-short">AI Screener</span>
+          </h1>
         </div>
 
         <div className="navbar-content">
@@ -32,7 +37,8 @@ export default function Navbar() {
             className="btn btn-theme"
             title={`Switch to ${theme === 'light' ? 'Dark' : 'Light'} Mode`}
           >
-            {theme === 'light' ? '🌙 Dark' : '☀️ Light'}
+            <span className="theme-emoji">{theme === 'light' ? '🌙' : '☀️'}</span>
+            <span className="theme-text"> {theme === 'light' ? 'Dark' : 'Light'}</span>
           </button>
           
           <button onClick={handleLogout} className="btn btn-secondary">

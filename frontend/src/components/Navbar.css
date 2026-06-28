@@ -56,3 +56,53 @@
 .navbar .btn:active {
   transform: translateY(0);
 }
+
+/* Navbar mobile adjustments */
+.brand-title-short {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .navbar-container {
+    padding: 10px 16px;
+    gap: 10px;
+  }
+  .brand-title-full {
+    display: none;
+  }
+  .brand-title-short {
+    display: inline;
+  }
+  .navbar-brand h1 {
+    font-size: 18px;
+  }
+  .navbar-user {
+    max-width: 150px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 13px;
+  }
+  .navbar-content {
+    gap: 10px;
+  }
+  .navbar .btn {
+    padding: 6px 12px;
+    font-size: 12px;
+  }
+}
+
+@media (max-width: 576px) {
+  .navbar-user {
+    display: none; /* Hide user email entirely on compact view */
+  }
+  .theme-text {
+    display: none; /* Hide text 'Dark/Light' inside button, leaving only emoji */
+  }
+  .navbar-content {
+    gap: 6px;
+  }
+  .navbar .btn {
+    padding: 6px 10px;
+  }
+}

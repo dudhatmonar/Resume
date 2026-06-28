@@ -3,7 +3,7 @@ import axios from "axios";
 export const API_BASE_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
 
 const api = axios.create({
-  baseURL: "https://skillful-fascination-production.up.railway.app/"
+  baseURL: API_BASE_URL
 });
 
 // Request interceptor to add Authorization header

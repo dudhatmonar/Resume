@@ -573,7 +573,7 @@ export default function RankingPage() {
                   <div className="ranking-body" style={{ padding: '18px 20px' }}>
                     <ScoreBar score={candidate.overall_score} showPercentage={false} />
 
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '15px', marginTop: '15px' }}>
+                    <div className="form-grid-2col" style={{ marginTop: '15px' }}>
                       {/* Matched list */}
                       <div>
                         <h5 style={{ margin: '0 0 6px 0', fontSize: '12px', fontWeight: '700', color: '#166534' }}>✓ Matched Skills ({candidate.matched_skills?.length || 0})</h5>
@@ -653,7 +653,7 @@ export default function RankingPage() {
                   </div>
 
                   {/* Card Actions Footer */}
-                  <div className="ranking-footer" style={{ borderTop: '1px solid #f1f5f9', padding: '12px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#fafafa' }}>
+                  <div className="ranking-footer responsive-flex-row" style={{ borderTop: '1px solid #f1f5f9', padding: '12px 20px', backgroundColor: '#fafafa' }}>
                     <div
                       onClick={() => {
                         const isChecked = selectedCandidatesForComparison.some(c => c.candidate_name === candidate.candidate_name);
@@ -692,7 +692,7 @@ export default function RankingPage() {
                       Add to Comparison Panel
                     </div>
 
-                    <div style={{ display: 'flex', gap: '8px' }}>
+                    <div className="responsive-card-actions">
                       <button className="btn btn-sm btn-primary" onClick={() => handleViewProfile(candidate)} style={{ borderRadius: '6px' }}>View Profile</button>
                       <button className="btn btn-sm btn-secondary" onClick={() => handleMoveToInterview(candidate)} style={{ borderRadius: '6px', backgroundColor: '#0f766e' }}>Invite Interview</button>
                       <button className="btn btn-sm btn-danger" onClick={() => handleRejectCandidate(candidate)} style={{ borderRadius: '6px' }}>Reject</button>
@@ -722,7 +722,7 @@ export default function RankingPage() {
 
       {/* Floating Compare Action bar */}
       {selectedCandidatesForComparison.length > 0 && (
-        <div style={{ position: 'fixed', bottom: '20px', left: '50%', transform: 'translateX(-50%)', backgroundColor: '#0f172a', color: 'white', padding: '12px 24px', borderRadius: '50px', boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.3)', display: 'flex', gap: '20px', alignItems: 'center', zIndex: 100, border: '1px solid #334155', animation: 'fadeIn 0.25s ease-out' }}>
+        <div className="responsive-floating-bar">
           <span style={{ fontSize: '14px', fontWeight: '500' }}>
             Selected <strong style={{ color: '#60a5fa' }}>{selectedCandidatesForComparison.length}</strong> / 3 Candidates
           </span>
