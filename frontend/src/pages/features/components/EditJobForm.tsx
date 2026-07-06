@@ -24,6 +24,10 @@ export default function EditJobForm({ job, onSuccess }: EditJobFormProps) {
   const [skills, setSkills] = useState<string[]>(job.required_skills);
   const [experience, setExperience] = useState(job.experience_required.toString());
   const [location, setLocation] = useState(job.location);
+  const [department, setDepartment] = useState(job.department || '');
+  const [education, setEducation] = useState(job.education || '');
+  const [salary, setSalary] = useState(job.salary || '');
+  const [status, setStatus] = useState<'Open' | 'Closed'>(job.status || 'Open');
   const [validationErrors, setValidationErrors] = useState<string[]>([]);
   const [successMsg, setSuccessMsg] = useState('');
 
@@ -85,6 +89,10 @@ export default function EditJobForm({ job, onSuccess }: EditJobFormProps) {
       required_skills: skills,
       experience_required: Number(experience),
       location,
+      department,
+      education,
+      salary,
+      status,
     };
 
     try {
@@ -169,6 +177,59 @@ export default function EditJobForm({ job, onSuccess }: EditJobFormProps) {
               style={{ padding: '10px 14px', border: '1px solid #cbd5e1', borderRadius: '8px', outline: 'none', fontSize: '13px' }}
               required
             />
+          </div>
+        </div>
+
+        {/* Department & Salary */}
+        <div className="form-grid-2col" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+          <div className="form-group" style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            <label htmlFor="department" style={{ fontSize: '12px', fontWeight: '700', color: '#334155' }}>Department</label>
+            <input
+              id="department"
+              type="text"
+              placeholder="e.g., Engineering, HR"
+              value={department}
+              onChange={(e) => setDepartment(e.target.value)}
+              style={{ padding: '10px 14px', border: '1px solid #cbd5e1', borderRadius: '8px', outline: 'none', fontSize: '13px' }}
+            />
+          </div>
+          <div className="form-group" style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            <label htmlFor="salary" style={{ fontSize: '12px', fontWeight: '700', color: '#334155' }}>Salary</label>
+            <input
+              id="salary"
+              type="text"
+              placeholder="e.g., ₹3-5 LPA, $100k-$120k"
+              value={salary}
+              onChange={(e) => setSalary(e.target.value)}
+              style={{ padding: '10px 14px', border: '1px solid #cbd5e1', borderRadius: '8px', outline: 'none', fontSize: '13px' }}
+            />
+          </div>
+        </div>
+
+        {/* Education & Status */}
+        <div className="form-grid-2col" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+          <div className="form-group" style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            <label htmlFor="education" style={{ fontSize: '12px', fontWeight: '700', color: '#334155' }}>Education</label>
+            <input
+              id="education"
+              type="text"
+              placeholder="e.g., B.Tech, MCA, Any Graduate"
+              value={education}
+              onChange={(e) => setEducation(e.target.value)}
+              style={{ padding: '10px 14px', border: '1px solid #cbd5e1', borderRadius: '8px', outline: 'none', fontSize: '13px' }}
+            />
+          </div>
+          <div className="form-group" style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            <label htmlFor="status" style={{ fontSize: '12px', fontWeight: '700', color: '#334155' }}>Status</label>
+            <select
+              id="status"
+              value={status}
+              onChange={(e) => setStatus(e.target.value as 'Open' | 'Closed')}
+              style={{ padding: '10px 14px', border: '1px solid #cbd5e1', borderRadius: '8px', outline: 'none', fontSize: '13px', backgroundColor: 'white', cursor: 'pointer' }}
+            >
+              <option value="Open">🟢 Open</option>
+              <option value="Closed">🔴 Closed</option>
+            </select>
           </div>
         </div>
 

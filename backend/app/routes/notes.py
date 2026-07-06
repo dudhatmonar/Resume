@@ -33,11 +33,30 @@ def init_db():
         ("design_score", "INTEGER DEFAULT 0"),
         ("comm_score", "INTEGER DEFAULT 0"),
         ("logic_score", "INTEGER DEFAULT 0"),
-        ("recommendation", "TEXT DEFAULT 'No Recommendation'")
+        ("recommendation", "TEXT DEFAULT 'No Recommendation'"),
+        ("uploaded_by", "TEXT DEFAULT ''"),
+        ("education", "TEXT DEFAULT ''"),
+        ("experience", "TEXT DEFAULT ''"),
+        ("projects", "TEXT DEFAULT ''")
     ]
     for col_name, col_type in new_columns:
         try:
             cursor.execute(f"ALTER TABLE recruiter_notes ADD COLUMN {col_name} {col_type}")
+        except sqlite3.OperationalError:
+            pass
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS recruiter_jobs (
+            job_id TEXT PRIMARY KEY,
+            created_by TEXT DEFAULT '',
+            department TEXT DEFAULT '',
+            education TEXT DEFAULT '',
+            salary TEXT DEFAULT '',
+            status TEXT DEFAULT 'Open'
+        )
+    """)
+    for col_name in ["department", "education", "salary", "status"]:
+        try:
+            cursor.execute(f"ALTER TABLE recruiter_jobs ADD COLUMN {col_name} TEXT DEFAULT ''")
         except sqlite3.OperationalError:
             pass
     conn.commit()
@@ -88,7 +107,7 @@ def get_notes(
     conn = get_db_connection()
     cursor = conn.cursor()
     cursor.execute("""
-        SELECT rating, comments, coding_score, design_score, comm_score, logic_score, recommendation 
+        SELECT rating, comments, coding_score, design_score, comm_score, logic_score, recommendation, education, experience, projects 
         FROM recruiter_notes 
         WHERE resume_id = ?
     """, (resume_id,))
@@ -96,15 +115,19 @@ def get_notes(
     conn.close()
 
     if row:
+        row_dict = dict(row)
         return {
             "resume_id": resume_id,
-            "rating": row["rating"],
-            "comments": row["comments"],
-            "coding_score": row["coding_score"],
-            "design_score": row["design_score"],
-            "comm_score": row["comm_score"],
-            "logic_score": row["logic_score"],
-            "recommendation": row["recommendation"]
+            "rating": row_dict.get("rating", 0),
+            "comments": row_dict.get("comments", ""),
+            "coding_score": row_dict.get("coding_score", 0),
+            "design_score": row_dict.get("design_score", 0),
+            "comm_score": row_dict.get("comm_score", 0),
+            "logic_score": row_dict.get("logic_score", 0),
+            "recommendation": row_dict.get("recommendation", "No Recommendation"),
+            "education": row_dict.get("education", ""),
+            "experience": row_dict.get("experience", ""),
+            "projects": row_dict.get("projects", "")
         }
     else:
         return {
@@ -115,7 +138,10 @@ def get_notes(
             "design_score": 0,
             "comm_score": 0,
             "logic_score": 0,
-            "recommendation": "No Recommendation"
+            "recommendation": "No Recommendation",
+            "education": "",
+            "experience": "",
+            "projects": ""
         }
 
 @router.post("/{resume_id}")

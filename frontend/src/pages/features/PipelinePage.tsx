@@ -7,10 +7,12 @@ import Toast from '../../components/shared/Toast';
 import CandidateProfileModal from '../../components/shared/CandidateProfileModal';
 import { useATS } from '../../context/MatchingContext';
 import { useJobs } from '../../context/JobsContext';
+import { useAuth } from '../../context/AuthContext';
 import api from '../../api/axios';
+import { useSearchParams, useNavigate } from 'react-router-dom';
 import type { ExtractedData, ResumeStatus } from '../../types';
 
-type PipelineStage = ResumeStatus;
+type PipelineStage = Exclude<ResumeStatus, 'Not Applied'>;
 
 interface PipelineCandidate extends ExtractedData {
   id: string;
@@ -28,8 +30,29 @@ const PIPELINE_STAGES: { id: PipelineStage; label: string; color: string }[] = [
 
 export default function PipelinePage() {
   const { jobs, fetchJobs } = useJobs();
+  const { user } = useAuth();
+  const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const queryJobId = searchParams.get('jobId');
   const [selectedJobId, setSelectedJobId] = useState<string>('');
+
+  useEffect(() => {
+    if (queryJobId) {
+      setSelectedJobId(queryJobId);
+    }
+  }, [queryJobId]);
+
+  // Filter jobs by uploader recruiter
+  const myJobs = useMemo(() => {
+    return jobs.filter((job) => {
+      if (user?.email && job.created_by && job.created_by !== user.email) {
+        return false;
+      }
+      return true;
+    });
+  }, [jobs, user]);
   const [matchedResumeIds, setMatchedResumeIds] = useState<Set<string>>(new Set());
+  const [matchedScoresMap, setMatchedScoresMap] = useState<Record<string, number>>({});
 
   const [stageCandidates, setStageCandidates] = useState<Record<PipelineStage, PipelineCandidate[]>>({
     Applied: [],
@@ -55,7 +78,21 @@ export default function PipelinePage() {
   const [pipelineSearch, setPipelineSearch] = useState('');
   const [expandedSkills, setExpandedSkills] = useState<Record<string, boolean>>({});
 
-  // Filter stage candidates by search query and target job position
+  const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
+  const [editingNoteText, setEditingNoteText] = useState('');
+
+  const handleSaveNote = (candidate: PipelineCandidate, stage: PipelineStage) => {
+    const updated = { ...stageCandidates };
+    const list = updated[stage];
+    const index = list.findIndex(c => c.id === candidate.id);
+    if (index !== -1) {
+      list[index] = { ...list[index], ai_summary: editingNoteText };
+      savePipeline(updated);
+    }
+    setEditingNoteId(null);
+  };
+
+  // Filter stage candidates by search query, recruiter uploader, and target job position
   const filteredStageCandidates = useMemo(() => {
     const result: Record<PipelineStage, PipelineCandidate[]> = {
       Applied: [],
@@ -70,6 +107,11 @@ export default function PipelinePage() {
       const list = stageCandidates[stageKey as PipelineStage] || [];
       let filtered = list;
 
+      // 0. Recruiter Filter (Show only my uploads)
+      if (user?.email) {
+        filtered = filtered.filter(c => c.uploaded_by === user.email);
+      }
+
       // 1. Filter by search query
       if (pipelineSearch.trim()) {
         const q = pipelineSearch.toLowerCase();
@@ -79,16 +121,21 @@ export default function PipelinePage() {
         );
       }
 
-      // 2. Filter by Job Position
+      // 2. Sort by Match Score (if available)
       if (selectedJobId) {
-        filtered = filtered.filter(c => matchedResumeIds.has(c.resume_id || ''));
+        // Sort by match score descending ("show best first")
+        filtered = [...filtered].sort((a, b) => {
+          const scoreA = matchedScoresMap[a.resume_id || ''] || 0;
+          const scoreB = matchedScoresMap[b.resume_id || ''] || 0;
+          return scoreB - scoreA;
+        });
       }
 
       result[stageKey as PipelineStage] = filtered;
     });
 
     return result;
-  }, [stageCandidates, pipelineSearch, selectedJobId, matchedResumeIds]);
+  }, [stageCandidates, pipelineSearch, selectedJobId, matchedResumeIds, matchedScoresMap, user]);
 
   // Calculate dynamic stats based on filtered candidates
   const stats = useMemo(() => {
@@ -102,27 +149,40 @@ export default function PipelinePage() {
     return { total, active, hired, conversionRate };
   }, [filteredStageCandidates]);
 
-  // Load candidates from localStorage and initialize pipeline
+  // Sync/Load pipeline whenever user, selectedJobId, or matchedResumeIds changes
   useEffect(() => {
+    if (!user?.email || !selectedJobId) {
+      // Clear pipeline columns if no job is selected
+      setStageCandidates({
+        Applied: [],
+        Screening: [],
+        Shortlisted: [],
+        Interview: [],
+        Selected: [],
+        Rejected: [],
+      });
+      return;
+    }
+
     try {
       setLoading(true);
 
-      // Load pipeline state from localStorage
-      const savedPipeline = localStorage.getItem('pipeline');
-      if (savedPipeline) {
-        setStageCandidates(JSON.parse(savedPipeline));
-        setLoading(false);
-      } else {
-        // If no saved pipeline, load candidates from resumes and initialize as "Applied"
-        const savedCandidates = localStorage.getItem('candidates');
-        if (!savedCandidates) {
-          setError('No candidates uploaded. Please upload resumes first.');
-          setLoading(false);
-          return;
-        }
+      const storageKey = `pipeline_${user.email}_${selectedJobId}`;
+      const savedPipeline = localStorage.getItem(storageKey);
+      let pipelineData: Record<PipelineStage, PipelineCandidate[]>;
 
-        const candidates: ExtractedData[] = JSON.parse(savedCandidates);
-        const pipelineData: Record<PipelineStage, PipelineCandidate[]> = {
+      if (savedPipeline) {
+        const parsed = JSON.parse(savedPipeline);
+        pipelineData = {
+          Applied: parsed.Applied || [],
+          Screening: parsed.Screening || [],
+          Shortlisted: parsed.Shortlisted || [],
+          Interview: parsed.Interview || [],
+          Selected: parsed.Selected || [],
+          Rejected: parsed.Rejected || [],
+        };
+      } else {
+        pipelineData = {
           Applied: [],
           Screening: [],
           Shortlisted: [],
@@ -130,71 +190,82 @@ export default function PipelinePage() {
           Selected: [],
           Rejected: [],
         };
-
-        // Initialize all candidates as "Applied"
-        pipelineData.Applied = candidates.map((candidate, idx) => ({
-          ...candidate,
-          id: candidate.resume_id || `candidate-${idx}`,
-          status: 'Applied' as PipelineStage,
-        }));
-
-        setStageCandidates(pipelineData);
-        localStorage.setItem('pipeline', JSON.stringify(pipelineData));
-        setLoading(false);
       }
+
+      // We just load the saved pipeline. Any candidate placed in the pipeline 
+      // for this job by the user remains in the pipeline.
+      if (!savedPipeline) {
+        localStorage.setItem(storageKey, JSON.stringify(pipelineData));
+      }
+
+      setStageCandidates(pipelineData);
+      setLoading(false);
     } catch (err) {
       const errorMsg = err instanceof Error ? err.message : 'Failed to load pipeline';
       setError(errorMsg);
       setLoading(false);
     }
-  }, []);
+  }, [user, selectedJobId, matchedResumeIds]);
 
   // Listen for new candidate uploads and add them to the pipeline
   useEffect(() => {
     const handleCandidateUploaded = (event: any) => {
       const newCandidate: ExtractedData = event.detail;
 
-      const pipelineCandidate: PipelineCandidate = {
-        ...newCandidate,
-        id: newCandidate.resume_id || `candidate-${Date.now()}`,
-        status: 'Applied' as PipelineStage,
-      };
+      if (user?.email && selectedJobId && newCandidate.uploaded_by === user.email && matchedResumeIds.has(newCandidate.resume_id || '')) {
+        const pipelineCandidate: PipelineCandidate = {
+          ...newCandidate,
+          id: newCandidate.resume_id || `candidate-${Date.now()}`,
+          status: 'Applied' as PipelineStage,
+        };
 
-      setStageCandidates((prev) => {
-        const updated = { ...prev };
-        updated.Applied = [pipelineCandidate, ...updated.Applied];
-        localStorage.setItem('pipeline', JSON.stringify(updated));
-        return updated;
-      });
+        setStageCandidates((prev) => {
+          const updated = { ...prev };
+          const ids = new Set(Object.values(updated).flat().map((c: any) => c.resume_id || c.id));
+          if (!ids.has(pipelineCandidate.resume_id)) {
+            updated.Applied = [pipelineCandidate, ...updated.Applied];
+            const storageKey = `pipeline_${user.email}_${selectedJobId}`;
+            localStorage.setItem(storageKey, JSON.stringify(updated));
+          }
+          return updated;
+        });
 
-      setToastMessage(`New candidate added to pipeline: ${newCandidate.candidate_name}`);
-      setShowToast(true);
+        setToastMessage(`New candidate added to pipeline: ${newCandidate.candidate_name}`);
+        setShowToast(true);
+      }
     };
 
     const handleCandidateRemoved = (event: any) => {
       const { candidateName } = event.detail;
 
-      setStageCandidates((prev) => {
-        const updated = { ...prev };
-        // Remove candidate from all stages
-        Object.keys(updated).forEach((stage) => {
-          updated[stage as PipelineStage] = updated[stage as PipelineStage].filter(
-            (c) => c.candidate_name !== candidateName
-          );
+      if (user?.email && selectedJobId) {
+        const storageKey = `pipeline_${user.email}_${selectedJobId}`;
+        setStageCandidates((prev) => {
+          const updated = { ...prev };
+          Object.keys(updated).forEach((stage) => {
+            updated[stage as PipelineStage] = updated[stage as PipelineStage].filter(
+              (c) => c.candidate_name !== candidateName
+            );
+          });
+          localStorage.setItem(storageKey, JSON.stringify(updated));
+          return updated;
         });
-        localStorage.setItem('pipeline', JSON.stringify(updated));
-        return updated;
-      });
 
-      setToastMessage(`${candidateName} removed from pipeline`);
-      setShowToast(true);
+        setToastMessage(`${candidateName} removed from pipeline`);
+        setShowToast(true);
+      }
     };
 
     const handlePipelineUpdated = (event: any) => {
-      const updatedPipeline = event.detail;
-      setStageCandidates(updatedPipeline);
-      setToastMessage('Pipeline updated');
-      setShowToast(true);
+      const { key, pipeline: updatedPipeline } = event.detail || {};
+      if (user?.email && selectedJobId) {
+        const currentKey = `pipeline_${user.email}_${selectedJobId}`;
+        if (key === currentKey) {
+          setStageCandidates(updatedPipeline);
+          setToastMessage('Pipeline updated');
+          setShowToast(true);
+        }
+      }
     };
 
     window.addEventListener('candidateUploaded', handleCandidateUploaded);
@@ -206,7 +277,7 @@ export default function PipelinePage() {
       window.removeEventListener('candidateRemoved', handleCandidateRemoved);
       window.removeEventListener('pipelineUpdated', handlePipelineUpdated);
     };
-  }, []);
+  }, [user, selectedJobId]);
 
   useEffect(() => {
     fetchJobs();
@@ -216,20 +287,32 @@ export default function PipelinePage() {
     if (selectedJobId) {
       api.get(`/ranking/${selectedJobId}`)
         .then(res => {
-          const ids = new Set((res.data || []).map((c: any) => c.resume_id).filter(Boolean));
-          setMatchedResumeIds(ids as Set<string>);
+          const scoresMap: Record<string, number> = {};
+          const ids = new Set<string>();
+          (res.data || []).forEach((c: any) => {
+            if (c.resume_id) {
+              ids.add(c.resume_id);
+              scoresMap[c.resume_id] = c.match_score;
+            }
+          });
+          setMatchedResumeIds(ids);
+          setMatchedScoresMap(scoresMap);
         })
         .catch(err => {
           console.error("Failed to fetch job matches:", err);
         });
     } else {
       setMatchedResumeIds(new Set());
+      setMatchedScoresMap({});
     }
   }, [selectedJobId]);
 
   const savePipeline = (newData: Record<PipelineStage, PipelineCandidate[]>) => {
     setStageCandidates(newData);
-    localStorage.setItem('pipeline', JSON.stringify(newData));
+    if (user?.email && selectedJobId) {
+      const storageKey = `pipeline_${user.email}_${selectedJobId}`;
+      localStorage.setItem(storageKey, JSON.stringify(newData));
+    }
   };
 
   const handleStatusChange = async (candidate: PipelineCandidate, newStat: PipelineStage) => {
@@ -300,6 +383,10 @@ export default function PipelinePage() {
     }
 
     const updated = { ...stageCandidates };
+    
+    // Ensure both source and destination arrays exist
+    if (!updated[oldStatus]) updated[oldStatus] = [];
+    if (!updated[stage]) updated[stage] = [];
 
     updated[oldStatus] = updated[oldStatus].filter((c) => c.id !== draggedCandidate.id);
     updated[stage] = [
@@ -362,7 +449,7 @@ export default function PipelinePage() {
                 style={{ width: '100%', padding: '8px 12px', border: '1px solid var(--border)', borderRadius: '8px', fontSize: '13.5px', outline: 'none', backgroundColor: 'white', color: '#1e293b' }}
               >
                 <option value="">Show All Job Openings</option>
-                {jobs.map(job => (
+                {myJobs.map(job => (
                   <option key={job.id} value={job.id}>{job.title}</option>
                 ))}
               </select>
@@ -408,7 +495,7 @@ export default function PipelinePage() {
 
       <div className="pipeline-board">
         {PIPELINE_STAGES.map((stage) => {
-          const filteredList = filteredStageCandidates[stage.id];
+          const filteredList = filteredStageCandidates[stage.id] || [];
 
           return (
             <div
@@ -432,8 +519,52 @@ export default function PipelinePage() {
                     onDragStart={() => handleDragStart(candidate)}
                     style={{ borderLeftColor: stage.color }}
                   >
-                    <h4>{candidate.candidate_name}</h4>
-                    <p className="candidate-email">{candidate.email || 'N/A'}</p>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                      <h4 style={{ margin: 0 }}>{candidate.candidate_name}</h4>
+                      {selectedJobId && matchedScoresMap[candidate.resume_id || ''] !== undefined && (
+                        <span style={{ fontSize: '10.5px', fontWeight: '800', padding: '2px 6px', borderRadius: '10px', backgroundColor: '#e0f2fe', color: '#0369a1', whiteSpace: 'nowrap' }}>
+                          🎯 {matchedScoresMap[candidate.resume_id || '']}%
+                        </span>
+                      )}
+                    </div>
+                    <p className="candidate-email" style={{ marginTop: 0, fontSize: '12px', color: '#64748b' }}>{candidate.email || 'N/A'}</p>
+
+                    <div className="candidate-info-box" style={{ backgroundColor: '#f8fafc', padding: '8px 10px', borderRadius: '8px', marginBottom: '10px', fontSize: '11px', color: '#475569', border: '1px solid #f1f5f9', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                      <div style={{ display: 'flex', alignItems: 'flex-start', gap: '6px' }}>
+                        <span style={{ fontSize: '12px', marginTop: '1px' }}>💼</span>
+                        <span style={{ lineHeight: '1.4', overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>
+                          {candidate.experience || 'Experience not specified'}
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'flex-start', gap: '6px' }}>
+                        <span style={{ fontSize: '12px', marginTop: '1px' }}>📝</span>
+                        <div style={{ flex: 1 }}>
+                          {editingNoteId === candidate.id ? (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                              <textarea 
+                                autoFocus
+                                value={editingNoteText} 
+                                onChange={(e) => setEditingNoteText(e.target.value)}
+                                style={{ width: '100%', minHeight: '40px', fontSize: '11px', padding: '4px', borderRadius: '4px', border: '1px solid #cbd5e1', outline: 'none', resize: 'vertical' }} 
+                              />
+                              <div style={{ display: 'flex', gap: '4px', justifyContent: 'flex-end' }}>
+                                <button onClick={() => setEditingNoteId(null)} style={{ fontSize: '10px', padding: '2px 6px', cursor: 'pointer', background: 'transparent', border: 'none', color: '#64748b' }}>Cancel</button>
+                                <button onClick={() => handleSaveNote(candidate, stage.id)} style={{ fontSize: '10px', padding: '2px 6px', cursor: 'pointer', background: '#3b82f6', color: 'white', border: 'none', borderRadius: '4px' }}>Save</button>
+                              </div>
+                            </div>
+                          ) : (
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '4px' }}>
+                              <span style={{ lineHeight: '1.4', overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', fontStyle: 'italic', flex: 1 }}>
+                                {candidate.ai_summary || 'No notes available'}
+                              </span>
+                              <button onClick={() => { setEditingNoteId(candidate.id); setEditingNoteText(candidate.ai_summary || ''); }} style={{ background: 'transparent', border: 'none', cursor: 'pointer', padding: 0, fontSize: '12px', opacity: 0.6 }} title="Edit notes">
+                                ✏️
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
 
                     {(candidate.skills || []).length > 0 && (
                       <div className="candidate-skills" style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
@@ -482,7 +613,7 @@ export default function PipelinePage() {
                       <div style={{ display: 'flex', gap: '6px' }}>
                         <button
                           className="btn btn-sm btn-primary"
-                          onClick={() => setProfileModalCandidate(candidate)}
+                          onClick={() => navigate(`/dashboard/candidate/${candidate.resume_id || candidate.id}?jobId=${selectedJobId}`)}
                           style={{ flex: 1, padding: '4px 8px', fontSize: '11px' }}
                         >
                           Profile

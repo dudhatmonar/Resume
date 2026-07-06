@@ -24,8 +24,16 @@ export function ResumesProvider({ children }: { children: React.ReactNode }) {
   const [uploadProgress, setUploadProgressState] = useState(0);
 
   const validateFile = (file: File) => {
-    const allowedTypes = ['application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'];
-    if (!allowedTypes.includes(file.type)) {
+    const allowedTypes = [
+      'application/pdf',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'application/octet-stream'
+    ];
+    const extension = file.name.split('.').pop()?.toLowerCase();
+    const isAllowedExt = extension === 'pdf' || extension === 'docx';
+    const isAllowedMime = allowedTypes.includes(file.type) || file.type === '';
+
+    if (!isAllowedMime && !isAllowedExt) {
       throw new Error('Only PDF and DOCX files allowed');
     }
     if (file.size > 10 * 1024 * 1024) {
@@ -123,7 +131,11 @@ export function ResumesProvider({ children }: { children: React.ReactNode }) {
           file_url: r.file_url,
           extracted_text: r.extracted_text,
           rating: note.rating || 0,
-          comments: note.comments || ''
+          comments: note.comments || '',
+          status: r.status || 'Applied',
+          uploaded_by: r.uploaded_by || '',
+          education: r.education || 'Not Specified',
+          experience: r.experience || 'Fresher'
         };
       });
       localStorage.setItem('candidates', JSON.stringify(list));

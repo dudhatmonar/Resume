@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useJobs } from '../../context/JobsContext';
+import { useAuth } from '../../context/AuthContext';
 import Loading from '../../components/shared/Loading';
 import ErrorMessage from '../../components/shared/ErrorMessage';
 import ScoreBar from '../../components/shared/ScoreBar';
@@ -7,6 +8,13 @@ import Toast from '../../components/shared/Toast';
 import CandidateProfileModal from '../../components/shared/CandidateProfileModal';
 import type { ExtractedData } from '../../types';
 import api, { getResumeViewUrl } from '../../api/axios';
+import { jsPDF } from 'jspdf';
+import autoTable from 'jspdf-autotable';
+import { useNavigate } from 'react-router-dom';
+import {
+  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, Legend, ResponsiveContainer,
+  Radar, RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis
+} from 'recharts';
 
 interface RankedCandidate {
   resume_id?: string;
@@ -28,7 +36,19 @@ interface CandidateWithScore extends ExtractedData {
 
 export default function RankingPage() {
   const { jobs, fetchJobs } = useJobs();
+  const { user } = useAuth();
+  const navigate = useNavigate();
   const [selectedJobId, setSelectedJobId] = useState('');
+
+  // Filter jobs by uploader recruiter
+  const myJobs = useMemo(() => {
+    return jobs.filter((job) => {
+      if (user?.email && job.created_by && job.created_by !== user.email) {
+        return false;
+      }
+      return true;
+    });
+  }, [jobs, user]);
   const [candidates, setCandidates] = useState<CandidateWithScore[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -41,8 +61,28 @@ export default function RankingPage() {
 
   const [skillWeights, setSkillWeights] = useState<Record<string, number>>({});
   const [searchQuery, setSearchQuery] = useState('');
+  const [filterTier, setFilterTier] = useState<'All' | 'Top' | 'Strong' | 'Potential'>('All');
   const [selectedCandidatesForComparison, setSelectedCandidatesForComparison] = useState<RankedCandidate[]>([]);
   const [showComparisonModal, setShowComparisonModal] = useState(false);
+
+  const getCandidateStatus = (resumeId: string): string => {
+    if (user?.email && selectedJobId) {
+      const storageKey = `pipeline_${user.email}_${selectedJobId}`;
+      const savedPipeline = localStorage.getItem(storageKey);
+      if (savedPipeline) {
+        try {
+          const pipeline = JSON.parse(savedPipeline);
+          for (const stage of Object.keys(pipeline)) {
+            const found = pipeline[stage].find((c: any) => c.resume_id === resumeId || c.id === resumeId);
+            if (found) return stage;
+          }
+        } catch (err) {
+          console.error(err);
+        }
+      }
+    }
+    return 'Applied';
+  };
 
   useEffect(() => {
     fetchJobs();
@@ -59,10 +99,37 @@ export default function RankingPage() {
         const backendRankings = response.data || [];
 
         const saved = localStorage.getItem('candidates');
-        const candidatesData: ExtractedData[] = saved ? JSON.parse(saved) : [];
+        let candidatesData: ExtractedData[] = saved ? JSON.parse(saved) : [];
+
+        // Scope candidates to logged-in recruiter
+        if (user?.email) {
+          candidatesData = candidatesData.filter(c => c.uploaded_by === user.email);
+        }
+
+        // Scope candidates to only those in the selected job's pipeline
+        const storageKey = `pipeline_${user?.email}_${jobId}`;
+        const savedPipelineStr = localStorage.getItem(storageKey);
+        if (savedPipelineStr) {
+          try {
+            const pipeline = JSON.parse(savedPipelineStr);
+            const allPipelineCandidateIds = new Set<string>();
+            for (const stage of Object.keys(pipeline)) {
+              pipeline[stage].forEach((c: any) => {
+                if (c.resume_id) allPipelineCandidateIds.add(c.resume_id);
+                if (c.id) allPipelineCandidateIds.add(c.id);
+              });
+            }
+            candidatesData = candidatesData.filter(c => allPipelineCandidateIds.has(c.resume_id || ''));
+          } catch(err) {
+            console.error('Failed to parse pipeline', err);
+            candidatesData = [];
+          }
+        } else {
+          candidatesData = []; // No candidates in pipeline for this job
+        }
 
         if (candidatesData.length === 0) {
-          setError('No candidates uploaded yet');
+          setError('No candidates have applied to this job yet');
           setCandidates([]);
           return;
         }
@@ -98,7 +165,7 @@ export default function RankingPage() {
 
   useEffect(() => {
     if (selectedJobId) {
-      const selectedJob = jobs.find((j) => j.id === selectedJobId);
+      const selectedJob = myJobs.find((j) => j.id === selectedJobId);
       if (selectedJob) {
         const weights: Record<string, number> = {};
         (selectedJob.required_skills || []).forEach((skill) => {
@@ -110,12 +177,12 @@ export default function RankingPage() {
       setSkillWeights({});
     }
     setSelectedCandidatesForComparison([]);
-  }, [selectedJobId, jobs]);
+  }, [selectedJobId, myJobs]);
 
   // Dynamically calculate match score based on weights or use backend scores
   const computedRankedCandidates = useMemo(() => {
     if (!selectedJobId) return [];
-    const selectedJob = jobs.find((j) => j.id === selectedJobId);
+    const selectedJob = myJobs.find((j) => j.id === selectedJobId);
     if (!selectedJob) return [];
     if (candidates.length === 0) return [];
 
@@ -206,6 +273,10 @@ export default function RankingPage() {
   const sortedAndFilteredCandidates = useMemo(() => {
     let result = [...computedRankedCandidates];
 
+    if (filterTier === 'Top') result = result.filter(c => c.overall_score >= 80);
+    else if (filterTier === 'Strong') result = result.filter(c => c.overall_score >= 60 && c.overall_score < 80);
+    else if (filterTier === 'Potential') result = result.filter(c => c.overall_score < 60);
+
     if (searchQuery.trim()) {
       const query = searchQuery.toLowerCase();
       result = result.filter(
@@ -224,7 +295,7 @@ export default function RankingPage() {
     return result;
   }, [computedRankedCandidates, searchQuery, sortBy]);
 
-  const selectedJob = jobs.find((j) => j.id === selectedJobId);
+  const selectedJob = myJobs.find((j) => j.id === selectedJobId);
 
   // Top Metrics Dashboard Computations
   const dashboardStats = useMemo(() => {
@@ -234,11 +305,65 @@ export default function RankingPage() {
     const total = computedRankedCandidates.length;
     const avgScore = computedRankedCandidates.reduce((sum, c) => sum + c.overall_score, 0) / total;
     const topMatches = computedRankedCandidates.filter(c => c.overall_score >= 80).length;
-    const strongMatches = computedRankedCandidates.filter(c => c.overall_score >= 50 && c.overall_score < 80).length;
+    const strongMatches = computedRankedCandidates.filter(c => c.overall_score >= 60 && c.overall_score < 80).length;
     const weightsCalibrated = Object.values(skillWeights).some(w => w !== 2);
 
     return { total, avgScore, topMatches, strongMatches, weightsCalibrated };
   }, [computedRankedCandidates, skillWeights]);
+
+  // Chart Data Computations
+  const scoreDistributionData = useMemo(() => {
+    const buckets = { '90-100': 0, '80-89': 0, '70-79': 0, '60-69': 0, '<60': 0 };
+    sortedAndFilteredCandidates.forEach(c => {
+      const s = c.overall_score;
+      if (s >= 90) buckets['90-100']++;
+      else if (s >= 80) buckets['80-89']++;
+      else if (s >= 70) buckets['70-79']++;
+      else if (s >= 60) buckets['60-69']++;
+      else buckets['<60']++;
+    });
+    return Object.entries(buckets).map(([name, count]) => ({ name, count }));
+  }, [sortedAndFilteredCandidates]);
+
+  const topSkillsData = useMemo(() => {
+    const counts: Record<string, number> = {};
+    sortedAndFilteredCandidates.forEach(c => {
+      (c.matched_skills || []).forEach(s => {
+        counts[s] = (counts[s] || 0) + 1;
+      });
+    });
+    return Object.entries(counts)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 5)
+      .map(([name, count]) => ({ name, count }));
+  }, [sortedAndFilteredCandidates]);
+
+  const missingSkillsData = useMemo(() => {
+    const counts: Record<string, number> = {};
+    sortedAndFilteredCandidates.forEach(c => {
+      (c.missing_skills || []).forEach(s => {
+        counts[s] = (counts[s] || 0) + 1;
+      });
+    });
+    return Object.entries(counts)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 5)
+      .map(([name, count]) => ({ name, count }));
+  }, [sortedAndFilteredCandidates]);
+
+  const comparisonChartData = useMemo(() => {
+    if (selectedCandidatesForComparison.length === 0 || !selectedJob) return [];
+    
+    const requiredSkills = selectedJob.required_skills || [];
+    return requiredSkills.map(skill => {
+      const dataPoint: any = { skill };
+      selectedCandidatesForComparison.forEach(cand => {
+        const hasSkill = (cand.matched_skills || []).some(s => s.toLowerCase() === skill.toLowerCase());
+        dataPoint[cand.candidate_name] = hasSkill ? 100 : 0;
+      });
+      return dataPoint;
+    });
+  }, [selectedCandidatesForComparison, selectedJob]);
 
   const getRankBadge = (rank: number) => {
     if (rank === 1) return '🥇';
@@ -249,7 +374,7 @@ export default function RankingPage() {
 
   const getScoreColor = (score: number) => {
     if (score >= 80) return '#10b981'; // green
-    if (score >= 50) return '#f59e0b'; // yellow
+    if (score >= 60) return '#f59e0b'; // yellow
     return '#ef4444'; // red
   };
 
@@ -261,7 +386,7 @@ export default function RankingPage() {
         </span>
       );
     }
-    if (score >= 50) {
+    if (score >= 60) {
       return (
         <span style={{ padding: '4px 8px', borderRadius: '20px', fontSize: '11px', fontWeight: '600', backgroundColor: '#fef3c7', color: '#92400e', marginLeft: '10px' }}>
           ⚡ Strong Match
@@ -351,7 +476,7 @@ export default function RankingPage() {
   };
 
   const handleViewProfile = (candidate: RankedCandidate) => {
-    setProfileModalCandidate(candidate);
+    navigate(`/dashboard/candidate/${candidate.resume_id}?jobId=${selectedJobId}`);
   };
 
   const fallbackCopy = (text: string) => {
@@ -443,6 +568,62 @@ export default function RankingPage() {
     }
   };
 
+  const handleExportCSV = () => {
+    if (sortedAndFilteredCandidates.length === 0) {
+      setToastMessage("No candidates to export.");
+      setShowToast(true);
+      return;
+    }
+    
+    const headers = ["Rank", "Candidate Name", "Email", "Match Score", "Status"];
+    const rows = sortedAndFilteredCandidates.map(c => [
+      c.rank,
+      c.candidate_name,
+      c.email || 'N/A',
+      `${c.overall_score.toFixed(1)}%`,
+      getCandidateStatus(c.resume_id || '')
+    ]);
+    
+    const csvContent = "data:text/csv;charset=utf-8," 
+      + headers.join(",") + "\n"
+      + rows.map(e => e.map(cell => `"${cell}"`).join(",")).join("\n");
+      
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement("a");
+    link.setAttribute("href", encodedUri);
+    link.setAttribute("download", `ranking_${selectedJob?.title || 'export'}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  const handleExportPDF = () => {
+    if (sortedAndFilteredCandidates.length === 0) {
+      setToastMessage("No candidates to export.");
+      setShowToast(true);
+      return;
+    }
+    
+    const doc = new jsPDF();
+    doc.text(`Candidate Ranking: ${selectedJob?.title || 'Job'}`, 14, 15);
+    
+    const tableData = sortedAndFilteredCandidates.map(c => [
+      c.rank.toString(),
+      c.candidate_name,
+      c.email || 'N/A',
+      `${c.overall_score.toFixed(1)}%`,
+      getCandidateStatus(c.resume_id || '')
+    ]);
+
+    autoTable(doc, {
+      head: [['Rank', 'Candidate', 'Email', 'Score', 'Status']],
+      body: tableData,
+      startY: 20,
+    });
+    
+    doc.save(`ranking_${selectedJob?.title || 'export'}.pdf`);
+  };
+
   return (
     <div className="page-container" style={{ background: 'white', borderRadius: '16px', padding: '30px', border: '1px solid var(--border)' }}>
       <div className="page-header" style={{ borderBottom: '2px solid #f1f5f9', paddingBottom: '20px', marginBottom: '25px' }}>
@@ -465,7 +646,7 @@ export default function RankingPage() {
             style={{ width: '100%', padding: '10px 14px', border: '1px solid #cbd5e1', borderRadius: '8px', fontSize: '14px', color: '#1e293b', outline: 'none', backgroundColor: 'white' }}
           >
             <option value="">Choose a job position...</option>
-            {jobs.map((job) => (
+            {myJobs.map((job) => (
               <option key={job.id} value={job.id}>
                 {job.title} - {job.location}
               </option>
@@ -488,7 +669,26 @@ export default function RankingPage() {
               </select>
             </div>
 
-            <div className="control-group" style={{ flex: '2 1 300px' }}>
+            <div className="control-group" style={{ flex: '1 1 200px' }}>
+              <label style={{ display: 'block', fontSize: '12px', fontWeight: '700', color: '#475569', marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Tier Filter:</label>
+              <div style={{ display: 'flex', gap: '6px' }}>
+                {(['All', 'Top', 'Strong', 'Potential'] as const).map((tier) => (
+                  <button
+                    key={tier}
+                    onClick={() => setFilterTier(tier)}
+                    style={{
+                      flex: 1, padding: '8px', fontSize: '11px', fontWeight: '700', borderRadius: '6px', cursor: 'pointer', border: 'none', transition: 'all 0.2s ease',
+                      backgroundColor: filterTier === tier ? '#2563eb' : '#f1f5f9',
+                      color: filterTier === tier ? '#fff' : '#475569'
+                    }}
+                  >
+                    {tier === 'All' ? 'All' : tier === 'Top' ? '80%+' : tier === 'Strong' ? '60-80%' : '<60%'}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="control-group" style={{ flex: '2 1 250px' }}>
               <label htmlFor="search-input" style={{ display: 'block', fontSize: '12px', fontWeight: '700', color: '#475569', marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Filter Results:</label>
               <input
                 id="search-input"
@@ -589,12 +789,106 @@ export default function RankingPage() {
 
       {loading && <Loading />}
 
+      {/* Analytics Charts Dashboards */}
+      {selectedJobId && !loading && computedRankedCandidates.length > 0 && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', marginBottom: '25px' }}>
+          
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '20px' }}>
+            {/* Score Distribution Chart */}
+            <div style={{ backgroundColor: '#fff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '16px' }}>
+              <h4 style={{ fontSize: '14px', fontWeight: '800', color: '#1e293b', marginBottom: '16px' }}>Score Distribution</h4>
+              <div style={{ height: '200px' }}>
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={scoreDistributionData} margin={{ top: 5, right: 20, left: -20, bottom: 5 }}>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+                    <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: '#64748b' }} />
+                    <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: '#64748b' }} />
+                    <RechartsTooltip cursor={{ fill: '#f1f5f9' }} contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)' }} />
+                    <Bar dataKey="count" fill="#3b82f6" radius={[4, 4, 0, 0]} barSize={30} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+
+            {/* Top Matched Skills Chart */}
+            <div style={{ backgroundColor: '#fff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '16px' }}>
+              <h4 style={{ fontSize: '14px', fontWeight: '800', color: '#1e293b', marginBottom: '16px' }}>Top Matched Skills (Pool)</h4>
+              <div style={{ height: '200px' }}>
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={topSkillsData} layout="vertical" margin={{ top: 5, right: 20, left: 30, bottom: 5 }}>
+                    <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#e2e8f0" />
+                    <XAxis type="number" hide />
+                    <YAxis dataKey="name" type="category" axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: '#64748b' }} width={80} />
+                    <RechartsTooltip cursor={{ fill: '#f1f5f9' }} contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)' }} />
+                    <Bar dataKey="count" fill="#10b981" radius={[0, 4, 4, 0]} barSize={20} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+
+            {/* Top Missing Skills Chart */}
+            <div style={{ backgroundColor: '#fff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '16px' }}>
+              <h4 style={{ fontSize: '14px', fontWeight: '800', color: '#1e293b', marginBottom: '16px' }}>Top Missing Skills (Gap)</h4>
+              <div style={{ height: '200px' }}>
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={missingSkillsData} layout="vertical" margin={{ top: 5, right: 20, left: 30, bottom: 5 }}>
+                    <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#e2e8f0" />
+                    <XAxis type="number" hide />
+                    <YAxis dataKey="name" type="category" axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: '#64748b' }} width={80} />
+                    <RechartsTooltip cursor={{ fill: '#f1f5f9' }} contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)' }} />
+                    <Bar dataKey="count" fill="#ef4444" radius={[0, 4, 4, 0]} barSize={20} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+          </div>
+
+          {/* Radar Candidate Comparison Chart (if candidates are selected) */}
+          {selectedCandidatesForComparison.length > 0 && (
+            <div style={{ backgroundColor: '#fff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '16px' }}>
+              <h4 style={{ fontSize: '14px', fontWeight: '800', color: '#1e293b', marginBottom: '16px' }}>Selected Candidate Comparison Matrix</h4>
+              <div style={{ height: '350px' }}>
+                <ResponsiveContainer width="100%" height="100%">
+                  <RadarChart cx="50%" cy="50%" outerRadius="80%" data={comparisonChartData}>
+                    <PolarGrid stroke="#e2e8f0" />
+                    <PolarAngleAxis dataKey="skill" tick={{ fill: '#475569', fontSize: 11, fontWeight: 'bold' }} />
+                    <PolarRadiusAxis angle={30} domain={[0, 100]} tick={false} axisLine={false} />
+                    <RechartsTooltip contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)' }} />
+                    <Legend wrapperStyle={{ fontSize: '12px' }} />
+                    
+                    {selectedCandidatesForComparison[0] && (
+                      <Radar name={selectedCandidatesForComparison[0].candidate_name} dataKey={selectedCandidatesForComparison[0].candidate_name} stroke="#3b82f6" fill="#3b82f6" fillOpacity={0.4} />
+                    )}
+                    {selectedCandidatesForComparison[1] && (
+                      <Radar name={selectedCandidatesForComparison[1].candidate_name} dataKey={selectedCandidatesForComparison[1].candidate_name} stroke="#10b981" fill="#10b981" fillOpacity={0.4} />
+                    )}
+                    {selectedCandidatesForComparison[2] && (
+                      <Radar name={selectedCandidatesForComparison[2].candidate_name} dataKey={selectedCandidatesForComparison[2].candidate_name} stroke="#f59e0b" fill="#f59e0b" fillOpacity={0.4} />
+                    )}
+                  </RadarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Ranked Candidate List */}
       {sortedAndFilteredCandidates.length > 0 && !loading && (
         <div className="ranking-results">
-          <div className="results-summary" style={{ display: 'flex', justifyContent: 'space-between', padding: '12px 16px', backgroundColor: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0', marginBottom: '15px' }}>
-            <p style={{ color: '#475569', fontSize: '13px', fontWeight: '600' }}>Matched Candidate Pool: <strong>{sortedAndFilteredCandidates.length}</strong> Profiles found</p>
-            <p style={{ color: '#64748b', fontSize: '13px' }}>Sorted: <strong>{sortBy === 'rank' ? 'Best Rank Match' : 'Absolute Score'}</strong></p>
+          <div className="results-summary" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 16px', backgroundColor: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0', marginBottom: '15px' }}>
+            <div>
+              <p style={{ margin: 0, color: '#475569', fontSize: '13px', fontWeight: '600' }}>Matched Candidate Pool: <strong>{sortedAndFilteredCandidates.length}</strong> Profiles found</p>
+              <p style={{ margin: 0, color: '#64748b', fontSize: '13px' }}>Sorted: <strong>{sortBy === 'rank' ? 'Best Rank Match' : 'Absolute Score'}</strong></p>
+            </div>
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <button onClick={handleExportCSV} style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '6px 12px', fontSize: '12px', fontWeight: '700', backgroundColor: 'white', color: '#0f172a', border: '1px solid #cbd5e1', borderRadius: '6px', cursor: 'pointer', boxShadow: '0 1px 2px rgba(0,0,0,0.05)' }}>
+                📥 Export CSV
+              </button>
+              <button onClick={handleExportPDF} style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '6px 12px', fontSize: '12px', fontWeight: '700', backgroundColor: '#ef4444', color: 'white', border: 'none', borderRadius: '6px', cursor: 'pointer', boxShadow: '0 1px 2px rgba(239,68,68,0.2)' }}>
+                📄 Export PDF
+              </button>
+            </div>
           </div>
 
           <div className="ranking-list" style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
@@ -612,6 +906,9 @@ export default function RankingPage() {
                         <div style={{ display: 'flex', alignItems: 'center' }}>
                           <h4 style={{ margin: 0, fontSize: '16px', fontWeight: '800', color: '#0f172a' }}>{candidate.candidate_name}</h4>
                           {getTierBadge(candidate.overall_score)}
+                          <span style={{ marginLeft: '10px', fontSize: '11px', fontWeight: '700', padding: '3px 8px', borderRadius: '4px', backgroundColor: '#f1f5f9', border: '1px solid #cbd5e1', color: '#475569', textTransform: 'uppercase' }}>
+                            {getCandidateStatus(candidate.resume_id || '')}
+                          </span>
                         </div>
                         <p style={{ margin: '2px 0 0 0', color: '#64748b', fontSize: '12px' }}>{candidate.email || 'No email provided'}</p>
                       </div>

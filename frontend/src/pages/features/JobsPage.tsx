@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useJobs } from '../../context/JobsContext';
+import { useAuth } from '../../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import Loading from '../../components/shared/Loading';
 import ErrorMessage from '../../components/shared/ErrorMessage';
@@ -7,11 +8,133 @@ import SkillBadge from '../../components/shared/SkillBadge';
 import ConfirmDialog from '../../components/shared/ConfirmDialog';
 import CreateJobForm from './components/CreateJobForm';
 import EditJobForm from './components/EditJobForm';
-import type { Job } from '../../types';
+import type { Job, ExtractedData } from '../../types';
+
+const renderJobDescription = (description: string) => {
+  if (!description) return null;
+
+  const lines = description.split('\n');
+  const sections: { title: string; content: string[] }[] = [];
+  let currentSection: { title: string; content: string[] } = { title: '', content: [] };
+
+  lines.forEach(line => {
+    const trimmed = line.trim();
+    if (!trimmed) return;
+
+    if (trimmed.startsWith('###') || trimmed.startsWith('##') || trimmed.startsWith('#')) {
+      if (currentSection.title || currentSection.content.length > 0) {
+        sections.push(currentSection);
+      }
+      currentSection = {
+        title: trimmed.replace(/^#+\s*/, ''),
+        content: []
+      };
+    } else if (trimmed.startsWith('**') && trimmed.endsWith('**')) {
+      if (currentSection.title || currentSection.content.length > 0) {
+        sections.push(currentSection);
+      }
+      currentSection = {
+        title: trimmed.replace(/\*\*/g, ''),
+        content: []
+      };
+    } else {
+      currentSection.content.push(line);
+    }
+  });
+
+  if (currentSection.title || currentSection.content.length > 0) {
+    sections.push(currentSection);
+  }
+
+  if (sections.length <= 1 && sections[0]?.title === '') {
+    return (
+      <div style={{ whiteSpace: 'pre-wrap', lineHeight: '1.6', fontSize: '13px', color: '#475569' }}>
+        {description}
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', marginTop: '10px' }}>
+      {sections.map((section, idx) => {
+        const title = section.title.trim();
+        const hasBulletPoints = section.content.some(c => c.trim().startsWith('*') || c.trim().startsWith('-'));
+
+        return (
+          <div key={idx} style={{ borderBottom: idx < sections.length - 1 ? '1px solid #f1f5f9' : 'none', paddingBottom: '12px' }}>
+            {title && (
+              <h4 style={{ fontSize: '14px', fontWeight: '800', color: '#1e293b', marginBottom: '8px', textTransform: 'uppercase', letterSpacing: '0.02em', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <span>🎯</span> {title}
+              </h4>
+            )}
+            {hasBulletPoints ? (
+              <ul style={{ margin: 0, paddingLeft: '20px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                {section.content
+                  .filter(c => c.trim())
+                  .map((c, i) => {
+                    const cleanItem = c.replace(/^[\*\-\s]+/, '').trim();
+                    return (
+                      <li key={i} style={{ fontSize: '13px', color: '#475569', lineHeight: '1.5' }}>
+                        {cleanItem}
+                      </li>
+                    );
+                  })
+                }
+              </ul>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                {section.content
+                  .filter(c => c.trim())
+                  .map((c, i) => {
+                    const match = c.match(/^\*\*([^*]+):\*\*\s*(.*)$/);
+                    if (match) {
+                      return (
+                        <div key={i} style={{ fontSize: '13px', color: '#475569', lineHeight: '1.5', display: 'flex', gap: '6px' }}>
+                          <span style={{ fontWeight: '700', color: '#334155' }}>{match[1]}:</span>
+                          <span>{match[2]}</span>
+                        </div>
+                      );
+                    }
+                    return (
+                      <p key={i} style={{ margin: 0, fontSize: '13px', color: '#475569', lineHeight: '1.5' }}>
+                        {c.trim()}
+                      </p>
+                    );
+                  })
+                }
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+};
 
 export default function JobsPage() {
-  const { jobs, loading, error, fetchJobs, deleteJob } = useJobs();
+  const { jobs, loading, error, fetchJobs, deleteJob, updateJob } = useJobs();
+  const { user } = useAuth();
   const navigate = useNavigate();
+
+  const handleToggleJobStatus = async (job: Job) => {
+    const newStatus = job.status === 'Closed' ? 'Open' : 'Closed';
+    try {
+      await updateJob(job.id, {
+        title: job.title,
+        description: job.description,
+        required_skills: job.required_skills,
+        experience_required: job.experience_required,
+        location: job.location,
+        department: job.department || '',
+        education: job.education || '',
+        salary: job.salary || '',
+        status: newStatus
+      });
+      fetchJobs();
+    } catch (err) {
+      console.error("Failed to toggle job status:", err);
+    }
+  };
 
   // Selection and Form States
   const [searchTerm, setSearchTerm] = useState('');
@@ -31,16 +154,30 @@ export default function JobsPage() {
   useEffect(() => {
     fetchJobs();
 
-    // Load candidates list from localStorage
+    // Load candidates list from localStorage and scope by recruiter uploader
     const saved = localStorage.getItem('candidates');
     if (saved) {
-      setCandidates(JSON.parse(saved));
+      let list: ExtractedData[] = JSON.parse(saved);
+      if (user?.email) {
+        list = list.filter(c => c.uploaded_by === user.email);
+      }
+      setCandidates(list);
     }
-  }, []);
+  }, [user]);
+
+  // Filter jobs by uploader recruiter
+  const myJobs = useMemo(() => {
+    return jobs.filter((job) => {
+      if (user?.email && job.created_by && job.created_by !== user.email) {
+        return false;
+      }
+      return true;
+    });
+  }, [jobs, user]);
 
   // Filter Jobs list
   const filteredJobs = useMemo(() => {
-    return jobs.filter((job) => {
+    return myJobs.filter((job) => {
       // 1. Search term check
       const matchesSearch = job.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
         job.location.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -64,18 +201,18 @@ export default function JobsPage() {
 
       return true;
     });
-  }, [jobs, searchTerm, experienceFilter, locationFilter, selectedSkillFilter]);
+  }, [myJobs, searchTerm, experienceFilter, locationFilter, selectedSkillFilter]);
 
   // Compute job pool statistics
   const jobStats = useMemo(() => {
-    const total = jobs.length;
-    const locations = new Set(jobs.map(j => j.location.trim().toLowerCase())).size;
-    const totalExperience = jobs.reduce((acc, curr) => acc + curr.experience_required, 0);
+    const total = myJobs.length;
+    const locations = new Set(myJobs.map(j => j.location.trim().toLowerCase())).size;
+    const totalExperience = myJobs.reduce((acc, curr) => acc + curr.experience_required, 0);
     const avgExperience = total > 0 ? Math.round((totalExperience / total) * 10) / 10 : 0;
 
     // Get skill demand distribution
     const skillCounts: Record<string, number> = {};
-    jobs.flatMap(j => j.required_skills).forEach(skill => {
+    myJobs.flatMap(j => j.required_skills).forEach(skill => {
       const clean = skill.trim();
       if (clean) {
         skillCounts[clean] = (skillCounts[clean] || 0) + 1;
@@ -88,10 +225,10 @@ export default function JobsPage() {
       .map(entry => entry[0]);
 
     // Unique list of locations for drop-downs
-    const uniqueLocations = Array.from(new Set(jobs.map(j => j.location.trim()))).sort();
+    const uniqueLocations = Array.from(new Set(myJobs.map(j => j.location.trim()))).sort();
 
     return { total, locations, avgExperience, topSkills, uniqueLocations };
-  }, [jobs]);
+  }, [myJobs]);
 
   // Calculate candidate match count for a job
   const getMatchCount = (jobSkills: string[]) => {
@@ -183,7 +320,7 @@ export default function JobsPage() {
       {error && <ErrorMessage message={error} onRetry={fetchJobs} />}
 
       {/* Analytics dashboard overview */}
-      {jobs.length > 0 && (
+      {myJobs.length > 0 && (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '15px', marginBottom: '25px' }}>
           <div style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: '12px', padding: '16px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', boxShadow: '0 1px 3px rgba(0,0,0,0.02)' }}>
             <span style={{ fontSize: '11px', fontWeight: '700', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Open Positions</span>
@@ -210,7 +347,7 @@ export default function JobsPage() {
       )}
 
       {/* Advanced Cockpit Filters Panel */}
-      {jobs.length > 0 && (
+      {myJobs.length > 0 && (
         <div style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: '16px', padding: '20px', boxShadow: '0 1px 3px rgba(0,0,0,0.02)', marginBottom: '25px', display: 'flex', flexDirection: 'column', gap: '15px' }}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '15px' }}>
             {/* Search Input */}
@@ -339,16 +476,19 @@ export default function JobsPage() {
             return (
               <div
                 key={job.id}
+                className="job-card"
                 style={{
                   backgroundColor: 'var(--bg-card)',
                   border: '1px solid var(--border)',
                   borderRadius: '16px',
-                  padding: '20px',
+                  padding: '24px',
                   display: 'flex',
                   flexDirection: 'column',
-                  gap: '12px',
-                  boxShadow: '0 4px 6px -1px rgba(0,0,0,0.01), 0 2px 4px -1px rgba(0,0,0,0.006)',
-                  transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
+                  gap: '14px',
+                  boxShadow: isExpanded 
+                    ? '0 10px 25px -5px rgba(0, 0, 0, 0.05), 0 8px 10px -6px rgba(0, 0, 0, 0.03)' 
+                    : '0 4px 6px -1px rgba(0, 0, 0, 0.02), 0 2px 4px -1px rgba(0, 0, 0, 0.01)',
+                  transition: 'all 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
                   position: 'relative',
                   cursor: 'pointer',
                   borderTop: isExpanded ? '4px solid var(--primary)' : '1px solid var(--border)'
@@ -356,13 +496,36 @@ export default function JobsPage() {
                 onClick={() => handleToggleExpand(job.id)}
               >
                 {/* Heading details */}
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                  <div>
-                    <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '800', color: 'var(--text-primary)' }}>{job.title}</h3>
-                    <div style={{ fontSize: '11px', color: 'var(--text-secondary)', marginTop: '3px', display: 'flex', gap: '8px' }}>
-                      <span>📍 {job.location}</span>
-                      <span>•</span>
-                      <span>🎓 {job.experience_required} yrs experience</span>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '12px' }}>
+                  <div style={{ flex: 1, minWidth: '240px' }}>
+                    <h3 style={{ margin: 0, fontSize: '18px', fontWeight: '800', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      {job.title}
+                      <span style={{ fontSize: '10px', fontWeight: '800', padding: '2px 8px', borderRadius: '12px', backgroundColor: job.status === 'Closed' ? '#fee2e2' : '#dcfce7', color: job.status === 'Closed' ? '#991b1b' : '#15803d' }}>
+                        {job.status || 'Open'}
+                      </span>
+                    </h3>
+                    <div style={{ fontSize: '11px', color: 'var(--text-secondary)', marginTop: '6px', display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '3px 8px', borderRadius: '6px', backgroundColor: 'var(--bg-panel)', border: '1px solid var(--border)' }}>
+                        📍 {job.location}
+                      </span>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '3px 8px', borderRadius: '6px', backgroundColor: 'var(--bg-panel)', border: '1px solid var(--border)' }}>
+                        🎓 {job.experience_required} yrs experience
+                      </span>
+                      {job.department && (
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '3px 8px', borderRadius: '6px', backgroundColor: 'var(--bg-panel)', border: '1px solid var(--border)' }}>
+                          🏢 {job.department}
+                        </span>
+                      )}
+                      {job.salary && (
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '3px 8px', borderRadius: '6px', backgroundColor: 'var(--bg-panel)', border: '1px solid var(--border)' }}>
+                          💰 {job.salary}
+                        </span>
+                      )}
+                      {job.education && (
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '3px 8px', borderRadius: '6px', backgroundColor: 'var(--bg-panel)', border: '1px solid var(--border)' }}>
+                          📚 {job.education}
+                        </span>
+                      )}
                     </div>
                   </div>
 
@@ -370,7 +533,7 @@ export default function JobsPage() {
                   {matchCount > 0 && (
                     <span
                       onClick={(e) => { e.stopPropagation(); handleStartMatching(job.id); }}
-                      style={{ fontSize: '10px', fontWeight: '700', padding: '4px 8px', borderRadius: '12px', backgroundColor: '#e0f2fe', color: '#0369a1', cursor: 'pointer', transition: 'background-color 0.15s' }}
+                      style={{ fontSize: '11px', fontWeight: '800', padding: '5px 10px', borderRadius: '20px', backgroundColor: '#e0f2fe', color: '#0369a1', cursor: 'pointer', transition: 'all 0.2s', border: '1px solid #bae6fd', display: 'inline-flex', alignItems: 'center', gap: '4px', boxShadow: '0 2px 4px rgba(3,105,161,0.05)' }}
                       title="Click to run matching with this job"
                     >
                       🎯 {matchCount} Match{matchCount !== 1 ? 'es' : ''} Available
@@ -379,30 +542,61 @@ export default function JobsPage() {
                 </div>
 
                 {/* Description Truncation / Full view */}
-                <p
-                  style={{
-                    fontSize: '13px',
-                    color: 'var(--text-secondary)',
-                    margin: 0,
-                    lineHeight: '1.45',
-                    whiteSpace: isExpanded ? 'pre-wrap' : 'normal',
-                    display: isExpanded ? 'block' : '-webkit-box',
-                    WebkitLineClamp: 2,
-                    WebkitBoxOrient: 'vertical',
-                    overflow: 'hidden'
-                  }}
-                >
-                  {job.description}
-                </p>
+                {isExpanded ? (
+                  <div style={{ backgroundColor: 'var(--bg-panel)', padding: '16px', borderRadius: '12px', border: '1px solid var(--border)', marginTop: '8px', marginBottom: '8px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                    {/* Metadata Grid */}
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px', borderBottom: '1px solid var(--border)', paddingBottom: '12px' }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                        <span style={{ fontSize: '10px', color: 'var(--text-secondary)', fontWeight: '700', textTransform: 'uppercase' }}>Department</span>
+                        <span style={{ fontSize: '13px', color: 'var(--text-primary)', fontWeight: '600' }}>{job.department || 'Not specified'}</span>
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                        <span style={{ fontSize: '10px', color: 'var(--text-secondary)', fontWeight: '700', textTransform: 'uppercase' }}>Salary Range</span>
+                        <span style={{ fontSize: '13px', color: 'var(--text-primary)', fontWeight: '600' }}>{job.salary || 'Not specified'}</span>
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                        <span style={{ fontSize: '10px', color: 'var(--text-secondary)', fontWeight: '700', textTransform: 'uppercase' }}>Education Requirement</span>
+                        <span style={{ fontSize: '13px', color: 'var(--text-primary)', fontWeight: '600' }}>{job.education || 'Not specified'}</span>
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                        <span style={{ fontSize: '10px', color: 'var(--text-secondary)', fontWeight: '700', textTransform: 'uppercase' }}>Current Status</span>
+                        <span style={{ fontSize: '13px', color: job.status === 'Closed' ? '#ef4444' : '#10b981', fontWeight: '800' }}>
+                          {job.status === 'Closed' ? '🔴 Closed' : '🟢 Open'}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Job Description */}
+                    <div>
+                      <span style={{ fontSize: '10px', color: 'var(--text-secondary)', fontWeight: '700', textTransform: 'uppercase', display: 'block', marginBottom: '6px' }}>Job Description</span>
+                      {renderJobDescription(job.description)}
+                    </div>
+                  </div>
+                ) : (
+                  <p
+                    style={{
+                      fontSize: '13px',
+                      color: 'var(--text-secondary)',
+                      margin: 0,
+                      lineHeight: '1.45',
+                      display: '-webkit-box',
+                      WebkitLineClamp: 2,
+                      WebkitBoxOrient: 'vertical',
+                      overflow: 'hidden'
+                    }}
+                  >
+                    {job.description}
+                  </p>
+                )}
 
                 {/* Skills tags list */}
-                <div>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+                <div style={{ marginTop: '4px' }}>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' }}>
                     {job.required_skills.slice(0, isExpanded ? 20 : 4).map((skill) => (
                       <SkillBadge key={skill} skill={skill} type="default" />
                     ))}
                     {job.required_skills.length > 4 && !isExpanded && (
-                      <span className="skill-more" style={{ fontSize: '10px', padding: '3px 8px', borderRadius: '6px' }}>
+                      <span style={{ fontSize: '10px', fontWeight: '700', padding: '4px 8px', borderRadius: '6px', backgroundColor: 'var(--bg-panel)', border: '1px solid var(--border)', color: 'var(--text-secondary)' }}>
                         +{job.required_skills.length - 4} more
                       </span>
                     )}
@@ -421,33 +615,57 @@ export default function JobsPage() {
                     onClick={(e) => e.stopPropagation()}
                     className="responsive-card-actions"
                     style={{
-                      marginTop: '8px',
+                      marginTop: '12px',
                       paddingTop: '12px',
                       borderTop: '1px solid var(--border)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '8px',
                       animation: 'fadeIn 0.15s ease-out'
                     }}
                   >
-                    <button
-                      onClick={() => handleStartMatching(job.id)}
-                      className="btn btn-primary btn-sm"
-                      style={{ flex: 1.5, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', fontSize: '12px', padding: '8px 12px' }}
-                    >
-                      🎯 Match Candidates
-                    </button>
-                    <button
-                      onClick={() => setEditingJob(job)}
-                      className="btn btn-secondary btn-sm"
-                      style={{ flex: 1, fontSize: '12px', padding: '8px 12px', border: '1px solid var(--border)', backgroundColor: 'var(--bg-panel)', color: 'var(--text-primary)' }}
-                    >
-                      ✏️ Edit Specs
-                    </button>
-                    <button
-                      onClick={() => setDeletingJobId(job.id)}
-                      className="btn btn-danger btn-sm"
-                      style={{ flex: 1, fontSize: '12px', padding: '8px 12px' }}
-                    >
-                      🗑️ Delete
-                    </button>
+                    {/* Row 1: Candidate Actions */}
+                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', width: '100%' }}>
+                      <button
+                        onClick={() => handleStartMatching(job.id)}
+                        className="btn btn-primary btn-sm"
+                        style={{ flex: '1 1 140px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', fontSize: '12px', padding: '8px 12px' }}
+                      >
+                        🎯 Match Candidates
+                      </button>
+                      <button
+                        onClick={() => navigate(`/dashboard/pipeline?jobId=${job.id}`)}
+                        className="btn btn-secondary btn-sm"
+                        style={{ flex: '1 1 140px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', fontSize: '12px', padding: '8px 12px', backgroundColor: '#eef2ff', color: '#4f46e5', border: '1px solid #c7d2fe' }}
+                      >
+                        👥 View Applicants
+                      </button>
+                      <button
+                        onClick={() => handleToggleJobStatus(job)}
+                        className="btn btn-secondary btn-sm"
+                        style={{ flex: '1 1 120px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px', fontSize: '12px', padding: '8px 12px', backgroundColor: '#fdf2f8', color: '#db2777', border: '1px solid #fbcfe8' }}
+                      >
+                        {job.status === 'Closed' ? '🟢 Open Job' : '🔴 Close Job'}
+                      </button>
+                    </div>
+
+                    {/* Row 2: Admin Actions */}
+                    <div style={{ display: 'flex', gap: '8px', width: '100%' }}>
+                      <button
+                        onClick={() => setEditingJob(job)}
+                        className="btn btn-secondary btn-sm"
+                        style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px', fontSize: '12px', padding: '8px 12px', border: '1px solid var(--border)', backgroundColor: 'var(--bg-panel)', color: 'var(--text-primary)' }}
+                      >
+                        ✏️ Edit Specs
+                      </button>
+                      <button
+                        onClick={() => setDeletingJobId(job.id)}
+                        className="btn btn-danger btn-sm"
+                        style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px', fontSize: '12px', padding: '8px 12px' }}
+                      >
+                        🗑️ Delete Spec
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>

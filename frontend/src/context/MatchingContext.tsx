@@ -113,18 +113,18 @@ export function useRanking() {
 
 // ATS Context
 interface ATSContextType {
-  candidatesByStatus: { [key in ResumeStatus]: any[] };
+  candidatesByStatus: { [key in Exclude<ResumeStatus, 'Not Applied'>]: any[] };
   loading: boolean;
   error: string | null;
   updateStatus: (resumeId: string, newStatus: ResumeStatus) => Promise<void>;
-  setCandidatesByStatus: (candidates: { [key in ResumeStatus]: any[] }) => void;
+  setCandidatesByStatus: (candidates: { [key in Exclude<ResumeStatus, 'Not Applied'>]: any[] }) => void;
   clearError: () => void;
 }
 
 const ATSContext = createContext<ATSContextType | undefined>(undefined);
 
 export function ATSProvider({ children }: { children: React.ReactNode }) {
-  const [candidatesByStatus, setCandidatesByStatusState] = useState<{ [key in ResumeStatus]: any[] }>({
+  const [candidatesByStatus, setCandidatesByStatusState] = useState<{ [key in Exclude<ResumeStatus, 'Not Applied'>]: any[] }>({
     Applied: [],
     Screening: [],
     Shortlisted: [],
@@ -149,7 +149,7 @@ export function ATSProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const setCandidatesByStatus = (candidates: { [key in ResumeStatus]: any[] }) => {
+  const setCandidatesByStatus = (candidates: { [key in Exclude<ResumeStatus, 'Not Applied'>]: any[] }) => {
     setCandidatesByStatusState(candidates);
   };
 

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useJobs } from '../../context/JobsContext';
 import api, { getResumeViewUrl } from '../../api/axios';
 import ScoreBar from '../../components/shared/ScoreBar';
@@ -26,17 +26,31 @@ export default function EphemeralScorePage() {
     skills: string[];
   } | null>(null);
 
+  // Keep track of the active candidate and its status using refs to prevent cleanup issues on saved entries
+  const activeCandidateRef = useRef<any>(null);
+  const isSavedRef = useRef<boolean>(false);
+
+  // Keep refs in sync
+  useEffect(() => {
+    activeCandidateRef.current = activeCandidate;
+    if (activeCandidate) {
+      isSavedRef.current = false;
+    }
+  }, [activeCandidate]);
+
   // Auto-cleanup hook when component unmounts
   useEffect(() => {
     return () => {
       // Wipe candidate if they leave the page without saving
-      if (activeCandidate?.resume_id) {
-        api.delete(`/resumes/${activeCandidate.resume_id}`).catch(err => {
+      const candidate = activeCandidateRef.current;
+      const isSaved = isSavedRef.current;
+      if (candidate?.resume_id && !isSaved) {
+        api.delete(`/resumes/${candidate.resume_id}`).catch(err => {
           console.error("Cleanup on unmount failed:", err);
         });
       }
     };
-  }, [activeCandidate]);
+  }, []);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
@@ -57,14 +71,15 @@ export default function EphemeralScorePage() {
   };
 
   const triggerWipeActive = async () => {
-    if (activeCandidate?.resume_id) {
+    if (activeCandidate?.resume_id && !isSavedRef.current) {
       try {
         await api.delete(`/resumes/${activeCandidate.resume_id}`);
       } catch (err) {
         console.error("Failed to delete previous candidate:", err);
       }
-      setActiveCandidate(null);
     }
+    setActiveCandidate(null);
+    isSavedRef.current = false;
   };
 
   const handleEvaluate = async (e: React.FormEvent) => {
@@ -180,6 +195,7 @@ export default function EphemeralScorePage() {
       setShowToast(true);
       
       // Reset active candidate details so unmount/tab switches don't trigger deletion
+      isSavedRef.current = true;
       setActiveCandidate(null);
       setScoreResult(null);
       
@@ -199,6 +215,7 @@ export default function EphemeralScorePage() {
       await api.delete(`/resumes/${activeCandidate.resume_id}`);
       setToastMessage("Candidate deleted permanently from database.");
       setShowToast(true);
+      isSavedRef.current = true;
       setActiveCandidate(null);
       setScoreResult(null);
     } catch (err) {

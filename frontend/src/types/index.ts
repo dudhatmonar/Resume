@@ -20,6 +20,11 @@ export interface Job {
   experience_required: number;
   location: string;
   created_at: string;
+  created_by?: string;
+  department?: string;
+  education?: string;
+  salary?: string;
+  status?: 'Open' | 'Closed';
 }
 
 export interface JobCreate {
@@ -28,10 +33,14 @@ export interface JobCreate {
   required_skills: string[];
   experience_required: number;
   location: string;
+  department?: string;
+  education?: string;
+  salary?: string;
+  status?: 'Open' | 'Closed';
 }
 
 // Resume Types
-export type ResumeStatus = 'Applied' | 'Screening' | 'Shortlisted' | 'Interview' | 'Selected' | 'Rejected';
+export type ResumeStatus = 'Not Applied' | 'Applied' | 'Screening' | 'Shortlisted' | 'Interview' | 'Selected' | 'Rejected';
 
 export interface Resume {
   id: string;
@@ -51,12 +60,16 @@ export interface ExtractedData {
   email: string;
   phone: string;
   skills: string[];
+  education?: string;
+  experience?: string;
   message: string;
   characters: number;
   extracted_text?: string;
   ai_summary?: string;
   file_url?: string;
   rating?: number;
+  status?: string;
+  uploaded_by?: string;
 }
 
 // Matching Types

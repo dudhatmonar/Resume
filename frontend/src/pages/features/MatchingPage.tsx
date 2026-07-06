@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useJobs } from '../../context/JobsContext';
+import { useAuth } from '../../context/AuthContext';
 import { useMatching, useATS } from '../../context/MatchingContext';
 import { useResumes } from '../../context/ResumesContext';
 import ErrorMessage from '../../components/shared/ErrorMessage';
@@ -14,11 +15,28 @@ export default function MatchingPage() {
   const { matchResults, loading, error, matchCandidates, clearError } = useMatching();
   const { updateStatus } = useATS();
   const { fetchResumes } = useResumes();
+  const { user } = useAuth();
 
   // Selection States
   const [selectedJobId, setSelectedJobId] = useState('');
   const [allCandidates, setAllCandidates] = useState<ExtractedData[]>([]);
   const [selectedCandidates, setSelectedCandidates] = useState<ExtractedData[]>([]);
+
+  // Filter jobs and candidates by recruiter uploader
+  const myJobs = useMemo(() => {
+    return jobs.filter((job) => {
+      if (user?.email && job.created_by && job.created_by !== user.email) {
+        return false;
+      }
+      return true;
+    });
+  }, [jobs, user]);
+
+  const myCandidates = useMemo(() => {
+    return allCandidates.filter(c => {
+      return user?.email ? c.uploaded_by === user.email : false;
+    });
+  }, [allCandidates, user]);
 
   // Selection List Search Query
   const [selectionSearchQuery, setSelectionSearchQuery] = useState('');
@@ -41,7 +59,7 @@ export default function MatchingPage() {
   const [minScoreThreshold, setMinScoreThreshold] = useState(0);
   const [selectedTierFilter, setSelectedTierFilter] = useState<'All' | 'Top' | 'Strong' | 'Potential'>('All');
 
-  const selectedJob = jobs.find((j) => j.id === selectedJobId);
+  const selectedJob = myJobs.find((j) => j.id === selectedJobId);
 
   // Initialize weights for selected job
   useEffect(() => {
@@ -86,14 +104,14 @@ export default function MatchingPage() {
 
   // Filter candidates list on selection list
   const filteredSelectionCandidates = useMemo(() => {
-    if (!selectionSearchQuery.trim()) return allCandidates;
+    if (!selectionSearchQuery.trim()) return myCandidates;
     const query = selectionSearchQuery.toLowerCase();
-    return allCandidates.filter(
+    return myCandidates.filter(
       (c) => c.candidate_name.toLowerCase().includes(query) ||
-        c.email.toLowerCase().includes(query) ||
-        c.skills.some((s) => s.toLowerCase().includes(query))
+        (c.email && c.email.toLowerCase().includes(query)) ||
+        (c.skills && c.skills.some((s) => s.toLowerCase().includes(query)))
     );
-  }, [allCandidates, selectionSearchQuery]);
+  }, [myCandidates, selectionSearchQuery]);
 
   // Filter match results dynamically in UI
   const finalFilteredResults = useMemo(() => {
@@ -131,16 +149,19 @@ export default function MatchingPage() {
   }, [weightedMatchResults]);
 
   const getCandidateStatus = (resumeId: string): string => {
-    const savedPipeline = localStorage.getItem('pipeline');
-    if (savedPipeline) {
-      try {
-        const pipeline = JSON.parse(savedPipeline);
-        for (const stage of Object.keys(pipeline)) {
-          const found = pipeline[stage].find((c: any) => c.resume_id === resumeId || c.id === resumeId);
-          if (found) return stage;
+    if (user?.email && selectedJobId) {
+      const storageKey = `pipeline_${user.email}_${selectedJobId}`;
+      const savedPipeline = localStorage.getItem(storageKey);
+      if (savedPipeline) {
+        try {
+          const pipeline = JSON.parse(savedPipeline);
+          for (const stage of Object.keys(pipeline)) {
+            const found = pipeline[stage].find((c: any) => c.resume_id === resumeId || c.id === resumeId);
+            if (found) return stage;
+          }
+        } catch (err) {
+          console.error(err);
         }
-      } catch (err) {
-        console.error(err);
       }
     }
     return 'Applied';
@@ -150,55 +171,60 @@ export default function MatchingPage() {
     try {
       await updateStatus(resumeId, newStatus);
 
-      const savedPipeline = localStorage.getItem('pipeline');
-      let pipeline = savedPipeline ? JSON.parse(savedPipeline) : {
-        Applied: [], Screening: [], Shortlisted: [], Interview: [], Selected: [], Rejected: []
-      };
+      if (user?.email && selectedJobId) {
+        const storageKey = `pipeline_${user.email}_${selectedJobId}`;
+        const savedPipeline = localStorage.getItem(storageKey);
+        let pipeline = savedPipeline ? JSON.parse(savedPipeline) : {
+          Applied: [], Screening: [], Shortlisted: [], Interview: [], Selected: [], Rejected: []
+        };
 
-      let candidateObj: any = null;
-      for (const stage of Object.keys(pipeline)) {
-        const idx = pipeline[stage].findIndex((c: any) => c.resume_id === resumeId || c.id === resumeId);
-        if (idx !== -1) {
-          candidateObj = pipeline[stage][idx];
-          pipeline[stage].splice(idx, 1);
-          break;
-        }
-      }
-
-      if (!candidateObj) {
-        const savedCandidates = localStorage.getItem('candidates');
-        if (savedCandidates) {
-          const candidates = JSON.parse(savedCandidates);
-          const found = candidates.find((c: any) => c.resume_id === resumeId);
-          if (found) {
-            candidateObj = {
-              ...found,
-              id: resumeId,
-              status: newStatus
-            };
+        let candidateObj: any = null;
+        for (const stage of Object.keys(pipeline)) {
+          const idx = pipeline[stage].findIndex((c: any) => c.resume_id === resumeId || c.id === resumeId);
+          if (idx !== -1) {
+            candidateObj = pipeline[stage][idx];
+            pipeline[stage].splice(idx, 1);
+            break;
           }
         }
-      }
 
-      if (candidateObj) {
-        candidateObj.status = newStatus;
-        pipeline[newStatus] = pipeline[newStatus] || [];
-        pipeline[newStatus].push(candidateObj);
-      } else {
-        const matchRes = matchResults.find(r => r.resume_id === resumeId);
-        pipeline[newStatus] = pipeline[newStatus] || [];
-        pipeline[newStatus].push({
-          resume_id: resumeId,
-          id: resumeId,
-          candidate_name: matchRes?.candidate_name || 'Candidate',
-          status: newStatus
-        });
-      }
+        if (!candidateObj) {
+          const savedCandidates = localStorage.getItem('candidates');
+          if (savedCandidates) {
+            const candidates = JSON.parse(savedCandidates);
+            const found = candidates.find((c: any) => c.resume_id === resumeId);
+            if (found) {
+              candidateObj = {
+                ...found,
+                id: resumeId,
+                status: newStatus
+              };
+            }
+          }
+        }
 
-      localStorage.setItem('pipeline', JSON.stringify(pipeline));
-      setToastMessage('Status updated successfully!');
-      setShowToast(true);
-      window.dispatchEvent(new CustomEvent('pipelineUpdated', { detail: pipeline }));
+        if (newStatus !== 'Not Applied') {
+          if (candidateObj) {
+            candidateObj.status = newStatus;
+            pipeline[newStatus] = pipeline[newStatus] || [];
+            pipeline[newStatus].push(candidateObj);
+          } else {
+            const matchRes = matchResults.find(r => r.resume_id === resumeId);
+            pipeline[newStatus] = pipeline[newStatus] || [];
+            pipeline[newStatus].push({
+              resume_id: resumeId,
+              id: resumeId,
+              candidate_name: matchRes?.candidate_name || 'Candidate',
+              status: newStatus
+            });
+          }
+        }
+
+        localStorage.setItem(storageKey, JSON.stringify(pipeline));
+        setToastMessage('Status updated successfully!');
+        setShowToast(true);
+        window.dispatchEvent(new CustomEvent('pipelineUpdated', { detail: { key: storageKey, pipeline } }));
+      }
     } catch (err) {
       console.error('Failed to update status:', err);
       setToastMessage('Failed to update status');
@@ -785,7 +811,7 @@ export default function MatchingPage() {
               style={{ width: '100%', padding: '10px 14px', border: '1px solid #cbd5e1', borderRadius: '8px', color: '#1e293b', outline: 'none', cursor: 'pointer', fontWeight: '600', fontSize: '13px', backgroundColor: '#fdfdfd' }}
             >
               <option value="">Choose a job opening...</option>
-              {jobs.map((job) => (
+              {myJobs.map((job) => (
                 <option key={job.id} value={job.id}>
                   {job.title} - {job.location}
                 </option>
@@ -857,7 +883,7 @@ export default function MatchingPage() {
                 <div style={{ display: 'flex', gap: '6px' }}>
                   <button
                     type="button"
-                    onClick={() => setSelectedCandidates(allCandidates)}
+                    onClick={() => setSelectedCandidates(myCandidates)}
                     style={{ flex: 1, fontSize: '10px', padding: '5px', backgroundColor: '#f1f5f9', border: '1px solid #cbd5e1', color: '#475569', borderRadius: '6px', cursor: 'pointer', fontWeight: '700' }}
                   >
                     Select All
@@ -1164,6 +1190,7 @@ export default function MatchingPage() {
                           onChange={(e) => handleStatusUpdate(result.resume_id, e.target.value)}
                           style={{ appearance: 'none', WebkitAppearance: 'none', padding: '5px 22px 5px 10px', cursor: 'pointer', fontSize: '11px', border: '1px solid #cbd5e1', borderRadius: '6px', fontWeight: '700', backgroundColor: '#fff', color: '#1e293b' }}
                         >
+                          <option value="Not Applied">👤 Not Applied</option>
                           <option value="Applied">📋 Applied</option>
                           <option value="Screening">🔍 Screening</option>
                           <option value="Shortlisted">⭐ Shortlisted</option>

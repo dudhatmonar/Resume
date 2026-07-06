@@ -20,7 +20,9 @@ from app.ai.extractor import (
     extract_email,
     extract_phone,
     extract_name,
-    extract_skills
+    extract_skills,
+    extract_education,
+    extract_experience
 )
 
 
@@ -105,7 +107,33 @@ def get_all_resumes(
         .select("*")
         .execute()
     )
-    return response.data
+    resumes_list = response.data
+    
+    from app.routes.notes import get_db_connection
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        cursor.execute("SELECT resume_id, uploaded_by, education, experience FROM recruiter_notes")
+        rows = cursor.fetchall()
+        conn.close()
+        meta_map = {
+            row["resume_id"]: {
+                "uploaded_by": row["uploaded_by"],
+                "education": row["education"] or "Not Specified",
+                "experience": row["experience"] or "Fresher"
+            } for row in rows
+        }
+    except Exception as e:
+        print(f"Error reading metadata from SQLite: {e}")
+        meta_map = {}
+        
+    for r in resumes_list:
+        meta = meta_map.get(r.get("id"), {})
+        r["uploaded_by"] = meta.get("uploaded_by", "")
+        r["education"] = meta.get("education", "Not Specified")
+        r["experience"] = meta.get("experience", "Fresher")
+        
+    return resumes_list
 
 @router.get("/check")
 def check_resume_exists(
@@ -191,6 +219,9 @@ async def upload_resume(
     email = extract_email(text)
     phone = extract_phone(text)
     skills = extract_skills(text)
+    education = extract_education(text)
+    experience = extract_experience(text)
+    projects = extract_projects(text)
 
     db_file_url = resume_url if is_link else filename
 
@@ -246,6 +277,25 @@ async def upload_resume(
         })
         resume_id = saved_resume[0]['id'] if saved_resume else None
 
+    if resume_id:
+        from app.routes.notes import get_db_connection
+        try:
+            conn = get_db_connection()
+            cursor = conn.cursor()
+            cursor.execute("""
+                INSERT INTO recruiter_notes (resume_id, uploaded_by, education, experience, projects)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(resume_id) DO UPDATE SET
+                    uploaded_by = excluded.uploaded_by,
+                    education = excluded.education,
+                    experience = excluded.experience,
+                    projects = excluded.projects
+            """, (resume_id, current_user.get("email", ""), education, experience, projects))
+            conn.commit()
+            conn.close()
+        except Exception as e:
+            print(f"Error saving uploaded_by association: {e}")
+
     return {
         "message": "Resume Uploaded Successfully",
         "resume_id": resume_id,
@@ -253,6 +303,9 @@ async def upload_resume(
         "email": email,
         "phone": phone,
         "skills": skills if skills else [],
+        "education": education,
+        "experience": experience,
+        "projects": projects,
         "characters": len(text),
         "file_url": db_file_url,
         "extracted_text": text
@@ -272,7 +325,33 @@ def get_resume(
     )
     if not response.data:
         raise HTTPException(status_code=404, detail="Resume not found")
-    return response.data[0]
+        
+    resume_data = response.data[0]
+    
+    from app.routes.notes import get_db_connection
+    uploaded_by = ""
+    education = "Not Specified"
+    experience = "Fresher"
+    projects = "Not Specified"
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        cursor.execute("SELECT uploaded_by, education, experience, projects FROM recruiter_notes WHERE resume_id = ?", (resume_id,))
+        row = cursor.fetchone()
+        conn.close()
+        if row:
+            uploaded_by = row["uploaded_by"] or ""
+            education = row["education"] or "Not Specified"
+            experience = row["experience"] or "Fresher"
+            projects = row.get("projects") or "Not Specified"
+    except Exception as e:
+        print(f"Error reading metadata from SQLite: {e}")
+        
+    resume_data["uploaded_by"] = uploaded_by
+    resume_data["education"] = education
+    resume_data["experience"] = experience
+    resume_data["projects"] = projects
+    return resume_data
 
 @router.post("/resume-summary")
 def resume_summary(data: dict):

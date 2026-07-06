@@ -12,6 +12,7 @@ router = APIRouter(
 
 class StatusUpdate(BaseModel):
     status: Literal[
+        "Not Applied",
         "Applied",
         "Screening",
         "Shortlisted",

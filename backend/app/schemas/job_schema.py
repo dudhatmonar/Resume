@@ -1,5 +1,5 @@
 from pydantic import BaseModel
-from typing import List
+from typing import List, Optional
 
 class JobCreate(BaseModel):
     title: str
@@ -7,6 +7,10 @@ class JobCreate(BaseModel):
     required_skills: List[str]
     experience_required: int
     location: str
+    department: Optional[str] = ""
+    education: Optional[str] = ""
+    salary: Optional[str] = ""
+    status: Optional[str] = "Open"
 
 class JobUpdate(BaseModel):
     title: str
@@ -14,3 +18,7 @@ class JobUpdate(BaseModel):
     required_skills: List[str]
     experience_required: int
     location: str
+    department: Optional[str] = ""
+    education: Optional[str] = ""
+    salary: Optional[str] = ""
+    status: Optional[str] = "Open"

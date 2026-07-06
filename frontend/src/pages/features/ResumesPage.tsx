@@ -1,18 +1,20 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useResumes } from '../../context/ResumesContext';
 import { useJobs } from '../../context/JobsContext';
+import { useAuth } from '../../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import ErrorMessage from '../../components/shared/ErrorMessage';
 import ProgressBar from '../../components/shared/ProgressBar';
 import SkillBadge from '../../components/shared/SkillBadge';
 import Toast from '../../components/shared/Toast';
-import CandidateProfileModal from '../../components/shared/CandidateProfileModal';
-import api from '../../api/axios';
+
+import api, { getResumeViewUrl } from '../../api/axios';
 import type { ExtractedData } from '../../types';
 
 export default function ResumesPage() {
   const { uploadResume, uploadResumeUrl, fetchResumes, loading, error, uploadProgress, clearError, generateSummary } = useResumes();
   const { jobs, fetchJobs } = useJobs();
+  const { user } = useAuth();
   const navigate = useNavigate();
 
   // Basic States
@@ -20,7 +22,7 @@ export default function ResumesPage() {
   const [showToast, setShowToast] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
   const [linkInput, setLinkInput] = useState('');
-  const [selectedProfileCandidate, setSelectedProfileCandidate] = useState<any | null>(null);
+
 
   // Conflict Resolution States
   const [showConflictModal, setShowConflictModal] = useState(false);
@@ -41,6 +43,7 @@ export default function ResumesPage() {
   const [loadingSummaries, setLoadingSummaries] = useState<Record<string, boolean>>({});
   const [summaries, setSummaries] = useState<Record<string, string>>({});
   const [expandedSummary, setExpandedSummary] = useState<Record<string, boolean>>({});
+  const [expandedSkills, setExpandedSkills] = useState<Record<string, boolean>>({});
 
   // Batch Selection States
   const [selectedCandidateNames, setSelectedCandidateNames] = useState<string[]>([]);
@@ -48,12 +51,24 @@ export default function ResumesPage() {
   const [batchMatchJobId, setBatchMatchJobId] = useState('');
   const [showAllSkillsModal, setShowAllSkillsModal] = useState(false);
 
-  // Load candidates and jobs on mount
+  // Load candidates and jobs on mount, and listen to sync updates
   useEffect(() => {
     fetchJobs();
     fetchResumes().then((list) => {
       setCandidates(list);
     });
+
+    const handleCandidateUploaded = () => {
+      fetchResumes().then((list) => {
+        setCandidates(list);
+      });
+    };
+
+    window.addEventListener('candidateUploaded', handleCandidateUploaded);
+    return () => {
+      window.removeEventListener('candidateUploaded', handleCandidateUploaded);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const saveCandidates = (newCandidates: ExtractedData[]) => {
@@ -87,25 +102,31 @@ export default function ResumesPage() {
       setShowToast(true);
 
       if (overwrite) {
-        const savedPipeline = localStorage.getItem('pipeline');
-        if (savedPipeline) {
-          const pipeline = JSON.parse(savedPipeline);
-          let updated = false;
-          for (const stage of Object.keys(pipeline)) {
-            const index = pipeline[stage].findIndex((c: any) => c.file_url === data.file_url || c.resume_id === data.resume_id);
-            if (index !== -1) {
-              pipeline[stage][index] = {
-                ...pipeline[stage][index],
-                ...data,
-                id: data.resume_id
-              };
-              updated = true;
-              break;
+        for (let i = 0; i < localStorage.length; i++) {
+          const key = localStorage.key(i);
+          if (key && key.startsWith('pipeline_')) {
+            try {
+              const pipeline = JSON.parse(localStorage.getItem(key) || '{}');
+              let updated = false;
+              for (const stage of Object.keys(pipeline)) {
+                const index = pipeline[stage].findIndex((c: any) => c.file_url === data.file_url || c.resume_id === data.resume_id);
+                if (index !== -1) {
+                  pipeline[stage][index] = {
+                    ...pipeline[stage][index],
+                    ...data,
+                    id: data.resume_id
+                  };
+                  updated = true;
+                  break;
+                }
+              }
+              if (updated) {
+                localStorage.setItem(key, JSON.stringify(pipeline));
+                window.dispatchEvent(new CustomEvent('pipelineUpdated', { detail: { key, pipeline } }));
+              }
+            } catch (err) {
+              console.error(err);
             }
-          }
-          if (updated) {
-            localStorage.setItem('pipeline', JSON.stringify(pipeline));
-            window.dispatchEvent(new CustomEvent('pipelineUpdated', { detail: pipeline }));
           }
         }
       }
@@ -344,10 +365,17 @@ export default function ResumesPage() {
     }
   };
 
+  // Filter candidates by recruiter uploader
+  const myCandidates = useMemo(() => {
+    return candidates.filter(c => {
+      return user?.email ? c.uploaded_by === user.email : false;
+    });
+  }, [candidates, user]);
+
   // Calculate unique skills distribution
   const poolStats = useMemo(() => {
-    const total = candidates.length;
-    const allSkills = candidates.flatMap(c => c.skills || []);
+    const total = myCandidates.length;
+    const allSkills = myCandidates.flatMap(c => c.skills || []);
     const uniqueSkills = new Set(allSkills.map(s => s.toLowerCase())).size;
 
     const skillCounts: Record<string, number> = {};
@@ -369,11 +397,11 @@ export default function ResumesPage() {
       .map(entry => ({ name: entry[0], count: entry[1] }));
 
     return { total, uniqueSkills, topSkills, allSkillsSorted };
-  }, [candidates]);
+  }, [myCandidates]);
 
   // Apply filters
   const filteredCandidates = useMemo(() => {
-    return candidates.filter((c) => {
+    return myCandidates.filter((c) => {
       // 1. Search Query
       if (searchQuery.trim()) {
         const query = searchQuery.toLowerCase();
@@ -393,26 +421,77 @@ export default function ResumesPage() {
         return false;
       }
 
+      // 4. Recruiter Filter (Show only my uploads)
+      if (user?.email && c.uploaded_by && c.uploaded_by !== user.email) {
+        return false;
+      }
+
       return true;
     });
-  }, [candidates, searchQuery, activeSkillFilter, onlyCompleteContact]);
+  }, [candidates, searchQuery, activeSkillFilter, onlyCompleteContact, user]);
+
+  // Filter jobs by uploader recruiter
+  const myJobs = useMemo(() => {
+    return jobs.filter((job) => {
+      if (user?.email && job.created_by && job.created_by !== user.email) {
+        return false;
+      }
+      return true;
+    });
+  }, [jobs, user]);
+
+  const handleApplyCandidateToJob = async (candidate: ExtractedData, jobId: string) => {
+    if (!user?.email) return;
+    try {
+      await api.patch(`/ats/status/${candidate.resume_id}`, { status: 'Applied' });
+
+      const storageKey = `pipeline_${user.email}_${jobId}`;
+      const savedPipeline = localStorage.getItem(storageKey);
+      let pipeline = savedPipeline ? JSON.parse(savedPipeline) : {
+        Applied: [], Screening: [], Shortlisted: [], Interview: [], Selected: [], Rejected: []
+      };
+
+      const ids = new Set(Object.values(pipeline).flat().map((c: any) => c.resume_id || c.id));
+      if (!ids.has(candidate.resume_id)) {
+        pipeline.Applied.push({
+          ...candidate,
+          id: candidate.resume_id || `candidate-${Date.now()}`,
+          status: 'Applied'
+        });
+        localStorage.setItem(storageKey, JSON.stringify(pipeline));
+        window.dispatchEvent(new CustomEvent('pipelineUpdated', { detail: { key: storageKey, pipeline } }));
+      }
+
+      setToastMessage(`Candidate successfully applied to job!`);
+      setShowToast(true);
+      fetchResumes();
+    } catch (err) {
+      console.error(err);
+      setToastMessage(`Failed to apply candidate to job`);
+      setShowToast(true);
+    }
+  };
 
   // Check candidate status in Kanban board
   const getCandidatePipelineStage = (resumeId?: string) => {
-    if (!resumeId) return 'Applied';
-    const savedPipeline = localStorage.getItem('pipeline');
-    if (savedPipeline) {
-      try {
-        const pipeline = JSON.parse(savedPipeline);
-        for (const stage of Object.keys(pipeline)) {
-          const found = pipeline[stage].find((c: any) => c.resume_id === resumeId || c.id === resumeId);
-          if (found) return stage;
+    if (!resumeId) return 'Not Applied';
+    if (!user?.email) return 'Not Applied';
+    // Scan all job-specific pipelines for this recruiter
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key && key.startsWith(`pipeline_${user.email}_`)) {
+        try {
+          const pipeline = JSON.parse(localStorage.getItem(key) || '{}');
+          for (const stage of Object.keys(pipeline)) {
+            const found = pipeline[stage].find((c: any) => c.resume_id === resumeId || c.id === resumeId);
+            if (found) return stage;
+          }
+        } catch (err) {
+          console.error(err);
         }
-      } catch (err) {
-        console.error(err);
       }
     }
-    return 'Applied';
+    return 'Not Applied';
   };
 
   // Toggle selection check on card
@@ -636,6 +715,8 @@ export default function ResumesPage() {
                 Complete Contacts Only
               </label>
 
+
+
               {activeSkillFilter && (
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px', padding: '4px 10px', backgroundColor: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '20px', color: '#1d4ed8', fontWeight: '700' }}>
                   <span>Tag: {activeSkillFilter}</span>
@@ -704,6 +785,12 @@ export default function ResumesPage() {
             {filteredCandidates.map((candidate) => {
               const isSelected = selectedCandidateNames.includes(candidate.candidate_name);
               const stage = getCandidatePipelineStage(candidate.resume_id);
+              const isHired = stage === 'Selected';
+              const emailStr = candidate.email?.trim().toLowerCase();
+              const isRehire = !isHired && emailStr && emailStr !== 'not found' && !emailStr.includes('not') && candidates.some(c => 
+                c.resume_id !== candidate.resume_id && 
+                c.email?.trim().toLowerCase() === emailStr
+              );
 
               // contact details validation
               const hasEmail = candidate.email && !candidate.email.toLowerCase().includes('not');
@@ -736,18 +823,53 @@ export default function ResumesPage() {
                           onChange={() => handleToggleSelectCandidate(candidate.candidate_name)}
                           style={{ cursor: 'pointer', accentColor: '#2563eb' }}
                         />
-                        <div style={{ cursor: 'pointer' }} onClick={() => setSelectedProfileCandidate(candidate)}>
-                          <h4 style={{ margin: 0, fontSize: '15px', fontWeight: '800', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        <div style={{ cursor: 'pointer' }} onClick={() => navigate(`/dashboard/candidate/${candidate.resume_id}`)}>
+                          <h4 style={{ margin: 0, fontSize: '15px', fontWeight: '800', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                             <span style={{ textDecoration: 'underline', color: '#2563eb' }}>{candidate.candidate_name}</span>
+                            {isHired ? (
+                              <span style={{ fontSize: '10px', fontWeight: '800', padding: '2px 8px', borderRadius: '12px', backgroundColor: '#dcfce7', color: '#15803d', display: 'inline-block' }}>
+                                🎉 Hired
+                              </span>
+                            ) : isRehire ? (
+                              <span style={{ fontSize: '10px', fontWeight: '800', padding: '2px 8px', borderRadius: '12px', backgroundColor: '#fef3c7', color: '#b45309', display: 'inline-block' }}>
+                                🔄 Rehire Candidate
+                              </span>
+                            ) : stage === 'Not Applied' ? (
+                              <span style={{ fontSize: '10px', fontWeight: '800', padding: '2px 8px', borderRadius: '12px', backgroundColor: '#f1f5f9', color: '#64748b', display: 'inline-block' }}>
+                                👤 Not Applied
+                              </span>
+                            ) : (
+                              <span style={{ fontSize: '10px', fontWeight: '800', padding: '2px 8px', borderRadius: '12px', backgroundColor: '#eff6ff', color: '#1d4ed8', display: 'inline-block' }}>
+                                👤 Applied
+                              </span>
+                            )}
                             {candidate.rating !== undefined && candidate.rating > 0 && (
                               <span style={{ color: '#eab308', fontSize: '12px' }}>
                                 {'★'.repeat(candidate.rating)}
                               </span>
                             )}
                           </h4>
-                          <span style={{ fontSize: '9px', fontWeight: '700', padding: '2px 6px', borderRadius: '10px', backgroundColor: '#f1f5f9', color: '#475569', display: 'inline-block', marginTop: '3px' }}>
-                            Stage: {stage}
-                          </span>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginTop: '3px' }}>
+                            <span style={{ fontSize: '9px', fontWeight: '700', padding: '2px 6px', borderRadius: '10px', backgroundColor: '#f1f5f9', color: '#475569', display: 'inline-block' }}>
+                              Stage: {stage}
+                            </span>
+                            {stage === 'Not Applied' && (
+                              <select
+                                defaultValue=""
+                                onChange={(e) => {
+                                  const jobId = e.target.value;
+                                  if (jobId) handleApplyCandidateToJob(candidate, jobId);
+                                }}
+                                onClick={(e) => e.stopPropagation()}
+                                style={{ fontSize: '9px', padding: '2px 6px', borderRadius: '6px', border: '1px solid #cbd5e1', outline: 'none', backgroundColor: '#fff', color: '#2563eb', fontWeight: '700', cursor: 'pointer' }}
+                              >
+                                <option value="" disabled>➕ Add Job</option>
+                                {myJobs.map(job => (
+                                  <option key={job.id} value={job.id}>{job.title}</option>
+                                ))}
+                              </select>
+                            )}
+                          </div>
                         </div>
                       </div>
                       <button
@@ -760,36 +882,67 @@ export default function ResumesPage() {
                       </button>
                     </div>
 
-                    <div className="candidate-card-body" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    <div className="candidate-card-body" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                       {/* Contacts Visual badges */}
                       <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                         <span style={{ fontSize: '9px', fontWeight: '700', padding: '2px 8px', borderRadius: '4px', backgroundColor: hasEmail ? '#ecfdf5' : '#fef2f2', color: hasEmail ? '#047857' : '#b91c1c' }}>
-                          {hasEmail ? '✓ Email' : '✗ Email'}
+                          {hasEmail ? '✓ Email Verified' : '✗ Email Missing'}
                         </span>
                         <span style={{ fontSize: '9px', fontWeight: '700', padding: '2px 8px', borderRadius: '4px', backgroundColor: hasPhone ? '#ecfdf5' : '#fef2f2', color: hasPhone ? '#047857' : '#b91c1c' }}>
-                          {hasPhone ? '✓ Phone' : '✗ Phone'}
+                          {hasPhone ? '✓ Phone Verified' : '✗ Phone Missing'}
                         </span>
                       </div>
 
-                      <div className="info-row" style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px' }}>
-                        <span className="label" style={{ color: '#64748b', fontWeight: '500' }}>Email:</span>
-                        <span className="value" style={{ color: '#334155', fontWeight: '600' }}>{candidate.email || 'Not found'}</span>
-                      </div>
-                      <div className="info-row" style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px' }}>
-                        <span className="label" style={{ color: '#64748b', fontWeight: '500' }}>Phone:</span>
-                        <span className="value" style={{ color: '#334155', fontWeight: '600' }}>{candidate.phone || 'Not found'}</span>
+                      {/* Main info tags row */}
+                      <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '4px' }}>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '3px 8px', borderRadius: '6px', backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', fontSize: '11px', color: '#475569', fontWeight: '600' }}>
+                          📧 {candidate.email || 'No Email'}
+                        </span>
+                        {candidate.phone && (
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '3px 8px', borderRadius: '6px', backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', fontSize: '11px', color: '#475569', fontWeight: '600' }}>
+                            📞 {candidate.phone}
+                          </span>
+                        )}
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '3px 8px', borderRadius: '6px', backgroundColor: '#eff6ff', border: '1px solid #bfdbfe', fontSize: '11px', color: '#1e40af', fontWeight: '600' }}>
+                          🎓 Experience: {candidate.experience || 'Fresher'}
+                        </span>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '3px 8px', borderRadius: '6px', backgroundColor: '#f5f3ff', border: '1px solid #ddd6fe', fontSize: '11px', color: '#5b21b6', fontWeight: '600' }}>
+                          📚 Education: {candidate.education || 'Not Specified'}
+                        </span>
                       </div>
 
+                      {/* Resume File URL */}
+                      {candidate.file_url && (
+                        <div style={{ marginTop: '4px' }}>
+                          <span style={{ fontSize: '10px', color: '#64748b', fontWeight: '700', textTransform: 'uppercase', display: 'block', marginBottom: '4px' }}>Document Reference:</span>
+                          <a
+                            href={getResumeViewUrl(candidate.file_url)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: '700', color: '#2563eb', textDecoration: 'none', backgroundColor: '#eff6ff', padding: '6px 12px', borderRadius: '8px', border: '1px solid #bfdbfe', transition: 'all 0.15s' }}
+                            onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = '#dbeafe'; }}
+                            onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = '#eff6ff'; }}
+                          >
+                            📄 View Uploaded Resume File
+                          </a>
+                        </div>
+                      )}
+
+                      {/* Parsed Skills */}
                       {(candidate.skills?.length || 0) > 0 && (
                         <div className="skills-row" style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginTop: '4px' }}>
-                          <span className="label" style={{ fontSize: '11px', color: '#64748b', fontWeight: '700', textTransform: 'uppercase' }}>Parsed Skills ({candidate.skills.length}):</span>
+                          <span className="label" style={{ fontSize: '10px', color: '#64748b', fontWeight: '700', textTransform: 'uppercase' }}>Parsed Skills ({candidate.skills.length}):</span>
                           <div className="skills-list" style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
-                            {candidate.skills.slice(0, 5).map((skill) => (
+                            {candidate.skills.slice(0, expandedSkills[candidate.candidate_name] ? undefined : 6).map((skill) => (
                               <SkillBadge key={skill} skill={skill} type="default" />
                             ))}
-                            {(candidate.skills?.length || 0) > 5 && (
-                              <span className="skill-more" style={{ fontSize: '10px', padding: '3px 8px', borderRadius: '6px' }}>
-                                +{(candidate.skills?.length || 0) - 5}
+                            {(candidate.skills?.length || 0) > 6 && (
+                              <span 
+                                onClick={(e) => { e.stopPropagation(); setExpandedSkills(prev => ({...prev, [candidate.candidate_name]: !prev[candidate.candidate_name]})); }}
+                                style={{ fontSize: '10px', fontWeight: '700', padding: '4px 8px', borderRadius: '6px', backgroundColor: '#f1f5f9', border: '1px solid #cbd5e1', color: '#475569', cursor: 'pointer' }}
+                              >
+                                {expandedSkills[candidate.candidate_name] ? 'Hide' : `+${(candidate.skills?.length || 0) - 6} more`}
                               </span>
                             )}
                           </div>
@@ -1014,11 +1167,7 @@ export default function ResumesPage() {
         );
       })()}
 
-      <CandidateProfileModal
-        isOpen={!!selectedProfileCandidate}
-        onClose={() => setSelectedProfileCandidate(null)}
-        candidate={selectedProfileCandidate}
-      />
+
  
       {showToast && <Toast message={toastMessage} type="success" onClose={() => setShowToast(false)} />}
     </div>
