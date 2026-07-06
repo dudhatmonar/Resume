@@ -8,6 +8,8 @@ from app.routes import resumes
 from app.routes import matching
 from app.routes import ranking
 from app.routes import ats
+from app.routes import notes
+from app.routes import outreach
 import os
 from dotenv import load_dotenv
 
@@ -26,6 +28,8 @@ app.include_router(resumes.router)
 app.include_router(matching.router) 
 app.include_router(ranking.router)
 app.include_router(ats.router)
+app.include_router(notes.router)
+app.include_router(outreach.router)
 
 # Ensure uploads directory exists
 os.makedirs("uploads", exist_ok=True)

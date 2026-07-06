@@ -6,7 +6,7 @@ import ScoreBar from '../../components/shared/ScoreBar';
 import Toast from '../../components/shared/Toast';
 import CandidateProfileModal from '../../components/shared/CandidateProfileModal';
 import type { ExtractedData } from '../../types';
-import { API_BASE_URL } from '../../api/axios';
+import api, { API_BASE_URL, getResumeViewUrl } from '../../api/axios';
 
 interface RankedCandidate {
   resume_id?: string;
@@ -20,10 +20,16 @@ interface RankedCandidate {
   file_url?: string;
 }
 
+interface CandidateWithScore extends ExtractedData {
+  overall_score?: number;
+  matched_skills?: string[];
+  missing_skills?: string[];
+}
+
 export default function RankingPage() {
   const { jobs, fetchJobs } = useJobs();
   const [selectedJobId, setSelectedJobId] = useState('');
-  const [candidates, setCandidates] = useState<ExtractedData[]>([]);
+  const [candidates, setCandidates] = useState<CandidateWithScore[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showToast, setShowToast] = useState(false);
@@ -49,6 +55,9 @@ export default function RankingPage() {
     if (jobId) {
       try {
         setLoading(true);
+        const response = await api.get(`/ranking/${jobId}`);
+        const backendRankings = response.data || [];
+
         const saved = localStorage.getItem('candidates');
         const candidatesData: ExtractedData[] = saved ? JSON.parse(saved) : [];
 
@@ -58,8 +67,21 @@ export default function RankingPage() {
           return;
         }
 
-        setCandidates(candidatesData);
-        setToastMessage(`Loaded ${candidatesData.length} candidates for ranking`);
+        const mapped = candidatesData.map(candidate => {
+          const match = backendRankings.find((r: any) => r.resume_id === candidate.resume_id);
+          if (match) {
+            return {
+              ...candidate,
+              overall_score: match.match_score,
+              matched_skills: match.matched_skills,
+              missing_skills: match.missing_skills
+            };
+          }
+          return candidate;
+        });
+
+        setCandidates(mapped);
+        setToastMessage(`Loaded rankings from database`);
         setShowToast(true);
       } catch (err) {
         const errorMsg = err instanceof Error ? err.message : 'Failed to load rankings';
@@ -90,7 +112,7 @@ export default function RankingPage() {
     setSelectedCandidatesForComparison([]);
   }, [selectedJobId, jobs]);
 
-  // Dynamically calculate match score based on weights
+  // Dynamically calculate match score based on weights or use backend scores
   const computedRankedCandidates = useMemo(() => {
     if (!selectedJobId) return [];
     const selectedJob = jobs.find((j) => j.id === selectedJobId);
@@ -98,36 +120,71 @@ export default function RankingPage() {
     if (candidates.length === 0) return [];
 
     const calculated = candidates.map((candidate) => {
-      const candidateSkills = new Set((candidate.skills || []).map((s) => s.toLowerCase()));
-      const requiredSkills = selectedJob.required_skills || [];
+      // If overall_score is defined (retrieved from backend), use it directly
+      if (candidate.overall_score !== undefined) {
+        return {
+          resume_id: candidate.resume_id,
+          candidate_name: candidate.candidate_name,
+          email: candidate.email,
+          phone: candidate.phone,
+          overall_score: candidate.overall_score,
+          rank: 1,
+          matched_skills: candidate.matched_skills || [],
+          missing_skills: candidate.missing_skills || [],
+          file_url: candidate.file_url
+        };
+      }
 
-      let totalWeight = 0;
-      let earnedWeight = 0;
+      // Fallback: Dynamically compute matched and missing skills using intelligent flexible matching
+      const requiredSkills = selectedJob.required_skills || [];
+      const candidateSkillsClean = (candidate.skills || []).map(s => s.trim().toLowerCase()).filter(Boolean);
+      const candidateSkillsNoSpace = candidateSkillsClean.map(s => s.replace(/\s+/g, ''));
+
       const matchedSkills: string[] = [];
       const missingSkills: string[] = [];
 
-      requiredSkills.forEach((skill) => {
-        const skillLower = skill.toLowerCase();
-        const weight = skillWeights[skillLower] !== undefined ? skillWeights[skillLower] : 2;
-        totalWeight += weight;
+      requiredSkills.forEach((reqSkill) => {
+        if (!reqSkill) return;
+        const reqLower = reqSkill.trim().toLowerCase();
+        const reqNoSpace = reqLower.replace(/\s+/g, '');
 
-        if (candidateSkills.has(skillLower)) {
-          earnedWeight += weight;
-          matchedSkills.push(skill);
+        let found = false;
+        
+        // 1. Try exact or substring matches (e.g. "python" matches "python developer")
+        for (const candSkill of candidateSkillsClean) {
+          if (reqLower === candSkill || candSkill.includes(reqLower) || reqLower.includes(candSkill)) {
+            found = true;
+            break;
+          }
+        }
+
+        // 2. Try space-agnostic matches as fallback (e.g. "java script" vs "javascript")
+        if (!found) {
+          for (const candNoSpace of candidateSkillsNoSpace) {
+            if (reqNoSpace === candNoSpace || candNoSpace.includes(reqNoSpace) || reqNoSpace.includes(candNoSpace)) {
+              found = true;
+              break;
+            }
+          }
+        }
+
+        if (found) {
+          matchedSkills.push(reqSkill);
         } else {
-          missingSkills.push(skill);
+          missingSkills.push(reqSkill);
         }
       });
 
-      const overallScore = totalWeight > 0 ? (earnedWeight / totalWeight) * 100 : 0;
+      // Compute simple overlap percentage for the fallback score
+      const fallbackScore = requiredSkills.length > 0 ? (matchedSkills.length / requiredSkills.length) * 100 : 0;
 
       return {
         resume_id: candidate.resume_id,
         candidate_name: candidate.candidate_name,
         email: candidate.email,
         phone: candidate.phone,
-        overall_score: overallScore,
-        rank: 1, // calculated after sorting
+        overall_score: fallbackScore,
+        rank: 1,
         matched_skills: matchedSkills,
         missing_skills: missingSkills,
         file_url: candidate.file_url
@@ -143,7 +200,7 @@ export default function RankingPage() {
     });
 
     return calculated;
-  }, [selectedJobId, jobs, candidates, skillWeights]);
+  }, [selectedJobId, jobs, candidates]);
 
   // Apply sorting and filtering
   const sortedAndFilteredCandidates = useMemo(() => {
@@ -333,7 +390,7 @@ export default function RankingPage() {
     report += `| Candidate Name | Match Score | Rank | Contact Info | File Link |\n`;
     report += `|---|---|---|---|---|\n`;
     selectedCandidatesForComparison.forEach((cand) => {
-      const fileUrl = cand.file_url ? `[View Resume](${API_BASE_URL}/uploads/${cand.file_url})` : 'N/A';
+      const fileUrl = cand.file_url ? `[View Resume](${getResumeViewUrl(cand.file_url)})` : 'N/A';
       report += `| ${cand.candidate_name} | ${cand.overall_score.toFixed(1)}% | #${cand.rank} | ${cand.email || 'N/A'} | ${fileUrl} |\n`;
     });
     report += `\n`;
@@ -847,7 +904,7 @@ export default function RankingPage() {
                             {cand.file_url && (
                               <button
                                 className="btn btn-sm btn-primary"
-                                onClick={() => window.open(`${API_BASE_URL}/uploads/${cand.file_url}`, '_blank')}
+                                onClick={() => window.open(getResumeViewUrl(cand.file_url), '_blank')}
                                 style={{ fontSize: '11px', padding: '6px', borderRadius: '6px' }}
                               >
                                 📄 View Resume

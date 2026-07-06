@@ -6,6 +6,8 @@ import SkillBadge from '../../components/shared/SkillBadge';
 import Toast from '../../components/shared/Toast';
 import CandidateProfileModal from '../../components/shared/CandidateProfileModal';
 import { useATS } from '../../context/MatchingContext';
+import { useJobs } from '../../context/JobsContext';
+import api from '../../api/axios';
 import type { ExtractedData, ResumeStatus } from '../../types';
 
 type PipelineStage = ResumeStatus;
@@ -25,6 +27,10 @@ const PIPELINE_STAGES: { id: PipelineStage; label: string; color: string }[] = [
 ];
 
 export default function PipelinePage() {
+  const { jobs, fetchJobs } = useJobs();
+  const [selectedJobId, setSelectedJobId] = useState<string>('');
+  const [matchedResumeIds, setMatchedResumeIds] = useState<Set<string>>(new Set());
+
   const [stageCandidates, setStageCandidates] = useState<Record<PipelineStage, PipelineCandidate[]>>({
     Applied: [],
     Screening: [],
@@ -47,18 +53,54 @@ export default function PipelinePage() {
   const [showHelp, setShowHelp] = useState(true);
   const [showStats, setShowStats] = useState(true);
   const [pipelineSearch, setPipelineSearch] = useState('');
+  const [expandedSkills, setExpandedSkills] = useState<Record<string, boolean>>({});
 
-  // Calculate dynamic stats
+  // Filter stage candidates by search query and target job position
+  const filteredStageCandidates = useMemo(() => {
+    const result: Record<PipelineStage, PipelineCandidate[]> = {
+      Applied: [],
+      Screening: [],
+      Shortlisted: [],
+      Interview: [],
+      Selected: [],
+      Rejected: [],
+    };
+
+    Object.keys(stageCandidates).forEach((stageKey) => {
+      const list = stageCandidates[stageKey as PipelineStage] || [];
+      let filtered = list;
+
+      // 1. Filter by search query
+      if (pipelineSearch.trim()) {
+        const q = pipelineSearch.toLowerCase();
+        filtered = filtered.filter(c =>
+          c.candidate_name.toLowerCase().includes(q) ||
+          c.skills?.some(s => s.toLowerCase().includes(q))
+        );
+      }
+
+      // 2. Filter by Job Position
+      if (selectedJobId) {
+        filtered = filtered.filter(c => matchedResumeIds.has(c.resume_id || ''));
+      }
+
+      result[stageKey as PipelineStage] = filtered;
+    });
+
+    return result;
+  }, [stageCandidates, pipelineSearch, selectedJobId, matchedResumeIds]);
+
+  // Calculate dynamic stats based on filtered candidates
   const stats = useMemo(() => {
-    const total = Object.values(stageCandidates).flat().length;
-    const active = (stageCandidates.Applied?.length || 0) +
-      (stageCandidates.Screening?.length || 0) +
-      (stageCandidates.Shortlisted?.length || 0) +
-      (stageCandidates.Interview?.length || 0);
-    const hired = stageCandidates.Selected?.length || 0;
+    const total = Object.values(filteredStageCandidates).flat().length;
+    const active = (filteredStageCandidates.Applied?.length || 0) +
+      (filteredStageCandidates.Screening?.length || 0) +
+      (filteredStageCandidates.Shortlisted?.length || 0) +
+      (filteredStageCandidates.Interview?.length || 0);
+    const hired = filteredStageCandidates.Selected?.length || 0;
     const conversionRate = total > 0 ? (hired / total) * 100 : 0;
     return { total, active, hired, conversionRate };
-  }, [stageCandidates]);
+  }, [filteredStageCandidates]);
 
   // Load candidates from localStorage and initialize pipeline
   useEffect(() => {
@@ -165,6 +207,25 @@ export default function PipelinePage() {
       window.removeEventListener('pipelineUpdated', handlePipelineUpdated);
     };
   }, []);
+
+  useEffect(() => {
+    fetchJobs();
+  }, []);
+
+  useEffect(() => {
+    if (selectedJobId) {
+      api.get(`/ranking/${selectedJobId}`)
+        .then(res => {
+          const ids = new Set((res.data || []).map((c: any) => c.resume_id).filter(Boolean));
+          setMatchedResumeIds(ids as Set<string>);
+        })
+        .catch(err => {
+          console.error("Failed to fetch job matches:", err);
+        });
+    } else {
+      setMatchedResumeIds(new Set());
+    }
+  }, [selectedJobId]);
 
   const savePipeline = (newData: Record<PipelineStage, PipelineCandidate[]>) => {
     setStageCandidates(newData);
@@ -283,8 +344,8 @@ export default function PipelinePage() {
 
       {/* Analytics Dashboard & Search Bar */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: '15px', marginBottom: '25px' }}>
-        {/* Toggle Stats Link */}
-        <div className="responsive-flex-row" style={{ width: '100%' }}>
+        {/* Toggle Stats & Filter Controls */}
+        <div className="responsive-flex-row" style={{ width: '100%', justifyContent: 'space-between', alignItems: 'center', gap: '15px' }}>
           <button
             onClick={() => setShowStats(!showStats)}
             style={{ background: 'none', border: 'none', color: '#2563eb', fontWeight: '600', cursor: 'pointer', fontSize: '13px', padding: 0 }}
@@ -292,15 +353,31 @@ export default function PipelinePage() {
             {showStats ? 'Hide Pipeline Analytics ▲' : 'Show Pipeline Analytics ▼'}
           </button>
 
-          {/* Column Search Bar */}
-          <div className="pipeline-search-container" style={{ width: '300px', maxWidth: '100%' }}>
-            <input
-              type="text"
-              placeholder="Search candidate name or skill..."
-              value={pipelineSearch}
-              onChange={(e) => setPipelineSearch(e.target.value)}
-              style={{ width: '100%', padding: '8px 12px', border: '1px solid var(--border)', borderRadius: '8px', fontSize: '13.5px', outline: 'none' }}
-            />
+          <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' }}>
+            {/* Position Filter Dropdown */}
+            <div style={{ width: '220px', maxWidth: '100%' }}>
+              <select
+                value={selectedJobId}
+                onChange={(e) => setSelectedJobId(e.target.value)}
+                style={{ width: '100%', padding: '8px 12px', border: '1px solid var(--border)', borderRadius: '8px', fontSize: '13.5px', outline: 'none', backgroundColor: 'white', color: '#1e293b' }}
+              >
+                <option value="">Show All Job Openings</option>
+                {jobs.map(job => (
+                  <option key={job.id} value={job.id}>{job.title}</option>
+                ))}
+              </select>
+            </div>
+
+            {/* Column Search Bar */}
+            <div className="pipeline-search-container" style={{ width: '250px', maxWidth: '100%' }}>
+              <input
+                type="text"
+                placeholder="Search candidate name or skill..."
+                value={pipelineSearch}
+                onChange={(e) => setPipelineSearch(e.target.value)}
+                style={{ width: '100%', padding: '8px 12px', border: '1px solid var(--border)', borderRadius: '8px', fontSize: '13.5px', outline: 'none' }}
+              />
+            </div>
           </div>
         </div>
 
@@ -331,11 +408,7 @@ export default function PipelinePage() {
 
       <div className="pipeline-board">
         {PIPELINE_STAGES.map((stage) => {
-          // Filter candidate list based on search query
-          const filteredList = stageCandidates[stage.id].filter(
-            c => c.candidate_name.toLowerCase().includes(pipelineSearch.toLowerCase()) ||
-              c.skills?.some(s => s.toLowerCase().includes(pipelineSearch.toLowerCase()))
-          );
+          const filteredList = filteredStageCandidates[stage.id];
 
           return (
             <div
@@ -363,14 +436,43 @@ export default function PipelinePage() {
                     <p className="candidate-email">{candidate.email || 'N/A'}</p>
 
                     {(candidate.skills || []).length > 0 && (
-                      <div className="candidate-skills">
-                        {(candidate.skills || []).slice(0, 2).map((skill: string) => (
-                          <SkillBadge key={skill} skill={skill} type="default" />
-                        ))}
-                        {(candidate.skills || []).length > 2 && (
-                          <span className="skill-badge-more">
-                            +{(candidate.skills?.length || 0) - 2}
-                          </span>
+                      <div className="candidate-skills" style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+                        {expandedSkills[candidate.id] ? (
+                          <>
+                            {(candidate.skills || []).map((skill: string) => (
+                              <SkillBadge key={skill} skill={skill} type="default" />
+                            ))}
+                            <span 
+                              className="skill-badge-more"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setExpandedSkills(prev => ({ ...prev, [candidate.id]: false }));
+                              }}
+                              style={{ cursor: 'pointer', backgroundColor: '#e2e8f0', padding: '2px 6px', borderRadius: '4px', fontSize: '11px', fontWeight: 'bold' }}
+                              title="Click to collapse"
+                            >
+                              Show less ▲
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            {(candidate.skills || []).slice(0, 2).map((skill: string) => (
+                              <SkillBadge key={skill} skill={skill} type="default" />
+                            ))}
+                            {(candidate.skills || []).length > 2 && (
+                              <span 
+                                className="skill-badge-more"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setExpandedSkills(prev => ({ ...prev, [candidate.id]: true }));
+                                }}
+                                style={{ cursor: 'pointer', backgroundColor: '#e2e8f0', padding: '2px 6px', borderRadius: '4px', fontSize: '11px', fontWeight: 'bold' }}
+                                title="Click to expand skills"
+                              >
+                                +{(candidate.skills?.length || 0) - 2}
+                              </span>
+                            )}
+                          </>
                         )}
                       </div>
                     )}

@@ -28,12 +28,25 @@ api.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response?.status === 401) {
-      // Clear token and redirect to login
+      const isAuthPage = window.location.pathname === '/login' || window.location.pathname === '/register';
+      const isLoginRequest = error.config?.url?.includes('/auth/login');
+      
       localStorage.removeItem('access_token');
-      window.location.href = '/login';
+      
+      if (!isAuthPage && !isLoginRequest) {
+        window.location.href = '/login';
+      }
     }
     return Promise.reject(error);
   }
 );
+
+export const getResumeViewUrl = (fileUrl: string | undefined): string => {
+  if (!fileUrl) return '';
+  if (fileUrl.startsWith('http://') || fileUrl.startsWith('https://')) {
+    return fileUrl;
+  }
+  return `${API_BASE_URL}/uploads/${fileUrl}`;
+};
 
 export default api;

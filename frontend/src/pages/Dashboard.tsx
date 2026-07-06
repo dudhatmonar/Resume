@@ -6,8 +6,9 @@ import ResumesPage from './features/ResumesPage';
 import MatchingPage from './features/MatchingPage';
 import RankingPage from './features/RankingPage';
 import PipelinePage from './features/PipelinePage';
+import EphemeralScorePage from './features/EphemeralScorePage';
 
-type TabType = 'jobs' | 'resumes' | 'matching' | 'ranking' | 'pipeline';
+type TabType = 'jobs' | 'resumes' | 'matching' | 'ranking' | 'pipeline' | 'quick-ats';
 
 export default function Dashboard() {
   const location = useLocation();
@@ -22,6 +23,7 @@ export default function Dashboard() {
     { id: 'matching', label: '🔍 Matching' },
     { id: 'ranking', label: '🏆 Ranking' },
     { id: 'pipeline', label: '📊 Pipeline' },
+    { id: 'quick-ats', label: '⚡ Quick ATS' },
   ];
 
   // Listen for tab switching events (for backwards compatibility with internal dispatches)
@@ -61,6 +63,7 @@ export default function Dashboard() {
             <Route path="matching" element={<MatchingPage />} />
             <Route path="ranking" element={<RankingPage />} />
             <Route path="pipeline" element={<PipelinePage />} />
+            <Route path="quick-ats" element={<EphemeralScorePage />} />
             <Route path="*" element={<Navigate to="jobs" replace />} />
           </Routes>
         </div>

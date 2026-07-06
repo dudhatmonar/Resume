@@ -6,11 +6,12 @@ import ErrorMessage from '../../components/shared/ErrorMessage';
 import ProgressBar from '../../components/shared/ProgressBar';
 import SkillBadge from '../../components/shared/SkillBadge';
 import Toast from '../../components/shared/Toast';
+import CandidateProfileModal from '../../components/shared/CandidateProfileModal';
 import api from '../../api/axios';
 import type { ExtractedData } from '../../types';
 
 export default function ResumesPage() {
-  const { uploadResume, loading, error, uploadProgress, clearError, generateSummary } = useResumes();
+  const { uploadResume, uploadResumeUrl, fetchResumes, loading, error, uploadProgress, clearError, generateSummary } = useResumes();
   const { jobs, fetchJobs } = useJobs();
   const navigate = useNavigate();
 
@@ -18,15 +19,18 @@ export default function ResumesPage() {
   const [candidates, setCandidates] = useState<ExtractedData[]>([]);
   const [showToast, setShowToast] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
+  const [linkInput, setLinkInput] = useState('');
+  const [selectedProfileCandidate, setSelectedProfileCandidate] = useState<any | null>(null);
 
   // Conflict Resolution States
   const [showConflictModal, setShowConflictModal] = useState(false);
-  const [pendingFile, setPendingFile] = useState<File | null>(null);
+  const [pendingFile, setPendingFile] = useState<File | string | null>(null);
   const [conflictCandidate, setConflictCandidate] = useState<string | null>(null);
   const [resolver, setResolver] = useState<((action: 'overwrite' | 'keep_both' | 'cancel') => void) | null>(null);
   const [duplicatePolicy, setDuplicatePolicy] = useState<'ask' | 'overwrite' | 'keep_both'>('ask');
   const [currentUploadingFile, setCurrentUploadingFile] = useState<string | null>(null);
   const [dragActive, setDragActive] = useState(false);
+  const [batchProgress, setBatchProgress] = useState<{ current: number; total: number } | null>(null);
 
   // Search & Filter Cockpit States
   const [searchQuery, setSearchQuery] = useState('');
@@ -47,10 +51,9 @@ export default function ResumesPage() {
   // Load candidates and jobs on mount
   useEffect(() => {
     fetchJobs();
-    const saved = localStorage.getItem('candidates');
-    if (saved) {
-      setCandidates(JSON.parse(saved));
-    }
+    fetchResumes().then((list) => {
+      setCandidates(list);
+    });
   }, []);
 
   const saveCandidates = (newCandidates: ExtractedData[]) => {
@@ -152,9 +155,12 @@ export default function ResumesPage() {
   };
 
   const handleMultipleFiles = async (files: File[]) => {
-    for (const file of files) {
-      await handleSingleFile(file);
+    setBatchProgress({ current: 1, total: files.length });
+    for (let i = 0; i < files.length; i++) {
+      setBatchProgress({ current: i + 1, total: files.length });
+      await handleSingleFile(files[i]);
     }
+    setBatchProgress(null);
   };
 
   const handleDrop = async (e: React.DragEvent) => {
@@ -176,13 +182,90 @@ export default function ResumesPage() {
     }
   };
 
-  const handleRemoveCandidate = (candidateName: string) => {
-    const updated = candidates.filter((c) => c.candidate_name !== candidateName);
-    saveCandidates(updated);
-    setSelectedCandidateNames(prev => prev.filter(name => name !== candidateName));
-    setToastMessage('Candidate removed');
-    setShowToast(true);
-    window.dispatchEvent(new CustomEvent('candidateRemoved', { detail: { candidateName } }));
+  const handleLinkSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!linkInput.trim()) return;
+    clearError();
+    
+    const url = linkInput.trim();
+    try {
+      setCurrentUploadingFile(url);
+      const data = await uploadResumeUrl(url, false, false);
+      
+      const newCandidates = [data, ...candidates];
+      saveCandidates(newCandidates);
+      
+      setToastMessage(`✅ ${data.candidate_name} added successfully from Google Drive!`);
+      setShowToast(true);
+      setLinkInput('');
+      window.dispatchEvent(new CustomEvent('candidateUploaded', { detail: data }));
+    } catch (err: any) {
+      console.error(err);
+      if (err.response?.status === 409) {
+        const errDetail = err.response.data.detail;
+        setPendingFile(url);
+        setConflictCandidate(errDetail.candidate_name);
+        setResolver(() => async (action: 'overwrite' | 'keep_both' | 'cancel') => {
+          if (action === 'overwrite') {
+            try {
+              setCurrentUploadingFile(url);
+              const data = await uploadResumeUrl(url, true, false);
+              const newCandidates = [data, ...candidates.filter(c => c.file_url !== url)];
+              saveCandidates(newCandidates);
+              setToastMessage(`✅ ${data.candidate_name} updated successfully!`);
+              setShowToast(true);
+              setLinkInput('');
+              window.dispatchEvent(new CustomEvent('candidateUploaded', { detail: data }));
+            } catch (e) {
+              console.error(e);
+            } finally {
+              setCurrentUploadingFile(null);
+            }
+          } else if (action === 'keep_both') {
+            try {
+              setCurrentUploadingFile(url);
+              const data = await uploadResumeUrl(url, false, true);
+              const newCandidates = [data, ...candidates];
+              saveCandidates(newCandidates);
+              setToastMessage(`✅ ${data.candidate_name} added successfully!`);
+              setShowToast(true);
+              setLinkInput('');
+              window.dispatchEvent(new CustomEvent('candidateUploaded', { detail: data }));
+            } catch (e) {
+              console.error(e);
+            } finally {
+              setCurrentUploadingFile(null);
+            }
+          }
+        });
+        setShowConflictModal(true);
+      }
+    } finally {
+      setCurrentUploadingFile(null);
+    }
+  };
+
+  const handleRemoveCandidate = async (candidate: ExtractedData) => {
+    try {
+      if (candidate.resume_id) {
+        await api.delete(`/resumes/${candidate.resume_id}`);
+      }
+      const updated = candidates.filter((c) => c.candidate_name !== candidate.candidate_name);
+      saveCandidates(updated);
+      setSelectedCandidateNames(prev => prev.filter(name => name !== candidate.candidate_name));
+      setToastMessage(`Candidate ${candidate.candidate_name} removed`);
+      setShowToast(true);
+      window.dispatchEvent(new CustomEvent('candidateRemoved', { detail: { candidateName: candidate.candidate_name } }));
+    } catch (err) {
+      console.error("Failed to delete candidate:", err);
+      // Fallback local delete
+      const updated = candidates.filter((c) => c.candidate_name !== candidate.candidate_name);
+      saveCandidates(updated);
+      setSelectedCandidateNames(prev => prev.filter(name => name !== candidate.candidate_name));
+      setToastMessage(`Removed locally (backend sync failed)`);
+      setShowToast(true);
+      window.dispatchEvent(new CustomEvent('candidateRemoved', { detail: { candidateName: candidate.candidate_name } }));
+    }
   };
 
   // AI Summary handler with legacy upgrade and database fallback
@@ -439,9 +522,40 @@ export default function ResumesPage() {
           </select>
         </div>
 
+        {/* Google Drive Link Input Block */}
+        <div style={{ marginTop: '20px', borderTop: '1px solid #f1f5f9', paddingTop: '15px' }}>
+          <label style={{ display: 'block', fontSize: '12px', fontWeight: '700', color: '#475569', marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+            🔗 Or Paste Google Drive Resume Link:
+          </label>
+          <form onSubmit={handleLinkSubmit} style={{ display: 'flex', gap: '10px' }}>
+            <input
+              type="url"
+              placeholder="Paste public Google Drive file/document view link..."
+              value={linkInput}
+              onChange={(e) => setLinkInput(e.target.value)}
+              disabled={loading}
+              style={{ flex: 1, padding: '8px 12px', border: '1px solid #cbd5e1', borderRadius: '8px', fontSize: '13px', outline: 'none' }}
+            />
+            <button
+              type="submit"
+              disabled={loading || !linkInput.trim()}
+              className="btn btn-primary"
+              style={{ padding: '8px 16px', borderRadius: '8px', fontSize: '12px', fontWeight: '700', whiteSpace: 'nowrap' }}
+            >
+              Import Link
+            </button>
+          </form>
+        </div>
+
         {loading && currentUploadingFile && (
           <div style={{ marginTop: '15px' }}>
-            <ProgressBar progress={uploadProgress} label={`Extracting skills and contact details: ${currentUploadingFile}...`} />
+            <ProgressBar 
+              progress={uploadProgress} 
+              label={batchProgress 
+                ? `[Batch: ${batchProgress.current}/${batchProgress.total}] Parsing contact & skills: ${currentUploadingFile}...`
+                : `Extracting skills and contact details: ${currentUploadingFile}...`
+              } 
+            />
           </div>
         )}
       </div>
@@ -622,8 +736,15 @@ export default function ResumesPage() {
                           onChange={() => handleToggleSelectCandidate(candidate.candidate_name)}
                           style={{ cursor: 'pointer', accentColor: '#2563eb' }}
                         />
-                        <div>
-                          <h4 style={{ margin: 0, fontSize: '15px', fontWeight: '800', color: '#0f172a' }}>{candidate.candidate_name}</h4>
+                        <div style={{ cursor: 'pointer' }} onClick={() => setSelectedProfileCandidate(candidate)}>
+                          <h4 style={{ margin: 0, fontSize: '15px', fontWeight: '800', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            <span style={{ textDecoration: 'underline', color: '#2563eb' }}>{candidate.candidate_name}</span>
+                            {candidate.rating > 0 && (
+                              <span style={{ color: '#eab308', fontSize: '12px' }}>
+                                {'★'.repeat(candidate.rating)}
+                              </span>
+                            )}
+                          </h4>
                           <span style={{ fontSize: '9px', fontWeight: '700', padding: '2px 6px', borderRadius: '10px', backgroundColor: '#f1f5f9', color: '#475569', display: 'inline-block', marginTop: '3px' }}>
                             Stage: {stage}
                           </span>
@@ -631,7 +752,7 @@ export default function ResumesPage() {
                       </div>
                       <button
                         className="btn-close"
-                        onClick={() => handleRemoveCandidate(candidate.candidate_name)}
+                        onClick={() => handleRemoveCandidate(candidate)}
                         title="Remove candidate from pool"
                         style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: '#94a3b8', fontSize: '13px' }}
                       >
@@ -842,54 +963,63 @@ export default function ResumesPage() {
       )}
 
       {/* Conflict Overwrite Confirmation Dialog */}
-      {showConflictModal && pendingFile && (
-        <div className="modal-overlay" onClick={() => { setShowConflictModal(false); setPendingFile(null); if (resolver) resolver('cancel'); }}>
-          <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ padding: '24px' }}>
-            <h2 className="modal-title" style={{ marginBottom: '16px', color: '#1e293b' }}>Duplicate Resume Detected</h2>
-            <div className="modal-message" style={{ marginBottom: '24px', color: '#475569', fontSize: '15px', lineHeight: '1.5' }}>
-              A resume with the filename <strong>{pendingFile.name}</strong> has already been uploaded for candidate <strong>{conflictCandidate || 'Unknown'}</strong>.
-              <br /><br />
-              What would you like to do?
-            </div>
-            <div className="modal-actions" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-              <button
-                onClick={() => {
-                  setShowConflictModal(false);
-                  setPendingFile(null);
-                  if (resolver) resolver('overwrite');
-                }}
-                className="btn btn-primary"
-                style={{ width: '100%', padding: '12px' }}
-              >
-                Replace Existing Resume
-              </button>
-              <button
-                onClick={() => {
-                  setShowConflictModal(false);
-                  setPendingFile(null);
-                  if (resolver) resolver('keep_both');
-                }}
-                className="btn btn-secondary"
-                style={{ width: '100%', padding: '12px', backgroundColor: '#f1f5f9', color: '#1e293b', border: '1px solid #cbd5e1' }}
-              >
-                Keep Both (Upload as New Candidate)
-              </button>
-              <button
-                onClick={() => {
-                  setShowConflictModal(false);
-                  setPendingFile(null);
-                  if (resolver) resolver('cancel');
-                }}
-                className="btn btn-secondary"
-                style={{ width: '100%', padding: '12px', border: 'none', background: 'transparent', color: '#64748b' }}
-              >
-                Cancel
-              </button>
+      {showConflictModal && pendingFile && (() => {
+        const pendingFileName = pendingFile instanceof File ? pendingFile.name : (typeof pendingFile === 'string' ? pendingFile : '');
+        return (
+          <div className="modal-overlay" onClick={() => { setShowConflictModal(false); setPendingFile(null); if (resolver) resolver('cancel'); }}>
+            <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ padding: '24px' }}>
+              <h2 className="modal-title" style={{ marginBottom: '16px', color: '#1e293b' }}>Duplicate Resume Detected</h2>
+              <div className="modal-message" style={{ marginBottom: '24px', color: '#475569', fontSize: '15px', lineHeight: '1.5' }}>
+                A resume with the filename/link <strong>{pendingFileName}</strong> has already been uploaded for candidate <strong>{conflictCandidate || 'Unknown'}</strong>.
+                <br /><br />
+                What would you like to do?
+              </div>
+              <div className="modal-actions" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                <button
+                  onClick={() => {
+                    setShowConflictModal(false);
+                    setPendingFile(null);
+                    if (resolver) resolver('overwrite');
+                  }}
+                  className="btn btn-primary"
+                  style={{ width: '100%', padding: '12px' }}
+                >
+                  Replace Existing Resume
+                </button>
+                <button
+                  onClick={() => {
+                    setShowConflictModal(false);
+                    setPendingFile(null);
+                    if (resolver) resolver('keep_both');
+                  }}
+                  className="btn btn-secondary"
+                  style={{ width: '100%', padding: '12px', backgroundColor: '#f1f5f9', color: '#1e293b', border: '1px solid #cbd5e1' }}
+                >
+                  Keep Both (Upload as New Candidate)
+                </button>
+                <button
+                  onClick={() => {
+                    setShowConflictModal(false);
+                    setPendingFile(null);
+                    if (resolver) resolver('cancel');
+                  }}
+                  className="btn btn-secondary"
+                  style={{ width: '100%', padding: '12px', border: 'none', background: 'transparent', color: '#64748b' }}
+                >
+                  Cancel
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
+      <CandidateProfileModal
+        isOpen={!!selectedProfileCandidate}
+        onClose={() => setSelectedProfileCandidate(null)}
+        candidate={selectedProfileCandidate}
+      />
+ 
       {showToast && <Toast message={toastMessage} type="success" onClose={() => setShowToast(false)} />}
     </div>
   );

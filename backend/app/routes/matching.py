@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 
 from app.database.supabase_client import supabase
 from app.ai.matcher import calculate_match_score
@@ -39,21 +39,21 @@ def match_candidate(
     )
 
     if not job.data:
-        return {
-            "error": "Job not found"
-        }
+        raise HTTPException(status_code=404, detail="Job position not found")
 
     if not resume.data:
-        return {
-            "error": "Resume not found"
-        }
+        raise HTTPException(status_code=404, detail="Resume record not found")
 
     job_data = job.data[0]
     resume_data = resume.data[0]
 
     result = calculate_match_score(
-        job_data["required_skills"],
-        resume_data["skills"]
+        job_skills=job_data["required_skills"],
+        candidate_skills=resume_data["skills"],
+        candidate_text=resume_data.get("extracted_text", ""),
+        email=resume_data.get("email"),
+        phone=resume_data.get("phone"),
+        job_experience=job_data.get("experience_required", 0)
     )
 
     save_match_result({
@@ -71,5 +71,10 @@ def match_candidate(
         "match_score": result["score"],
         "matched_skills": result["matched_skills"],
         "missing_skills": result["missing_skills"],
-        "file_url": resume_data.get("file_url")
+        "file_url": resume_data.get("file_url"),
+        "skill_score": result["skill_score"],
+        "experience_score": result["experience_score"],
+        "formatting_score": result["formatting_score"],
+        "completeness_score": result["completeness_score"],
+        "candidate_experience_parsed": result["candidate_experience_parsed"]
     }

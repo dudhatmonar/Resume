@@ -8,6 +8,8 @@ interface ResumesContextType {
   error: string | null;
   uploadProgress: number;
   uploadResume: (file: File, overwrite?: boolean, createNew?: boolean) => Promise<ExtractedData>;
+  uploadResumeUrl: (url: string, overwrite?: boolean, createNew?: boolean) => Promise<ExtractedData>;
+  fetchResumes: () => Promise<ExtractedData[]>;
   generateSummary: (text: string) => Promise<any>;
   setUploadProgress: (progress: number) => void;
   clearError: () => void;
@@ -72,6 +74,69 @@ export function ResumesProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const uploadResumeUrl = async (resumeUrl: string, overwrite = false, createNew = false): Promise<ExtractedData> => {
+    setLoading(true);
+    setError(null);
+    setUploadProgressState(25); // Set static progress log since downloading happens on server side
+
+    try {
+      const formData = new FormData();
+      formData.append('resume_url', resumeUrl);
+
+      const response = await api.post('/resumes/upload', formData, {
+        params: {
+          overwrite,
+          create_new: createNew
+        },
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+
+      setUploadProgressState(100);
+      return response.data;
+    } catch (err: any) {
+      const errorMsg = err.response?.data?.detail || 'Failed to upload resume link';
+      setError(errorMsg);
+      throw err;
+    } finally {
+      setLoading(false);
+      setUploadProgressState(0);
+    }
+  };
+
+  const fetchResumes = async (): Promise<ExtractedData[]> => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [resumesRes, notesRes] = await Promise.all([
+        api.get('/resumes'),
+        api.get('/notes').catch(() => ({ data: {} })) // fallback in case of notes load error
+      ]);
+      const notesMap = notesRes.data || {};
+      const list = (resumesRes.data || []).map((r: any) => {
+        const note = notesMap[r.id] || {};
+        return {
+          resume_id: r.id,
+          candidate_name: r.candidate_name,
+          email: r.email,
+          phone: r.phone,
+          skills: r.skills || [],
+          file_url: r.file_url,
+          extracted_text: r.extracted_text,
+          rating: note.rating || 0,
+          comments: note.comments || ''
+        };
+      });
+      localStorage.setItem('candidates', JSON.stringify(list));
+      return list;
+    } catch (err: any) {
+      const errorMsg = err.response?.data?.detail || 'Failed to fetch candidate pool';
+      setError(errorMsg);
+      return [];
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const generateSummary = async (text: string) => {
     try {
       const response = await api.post('/resumes/resume-summary', { text });
@@ -88,7 +153,7 @@ export function ResumesProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <ResumesContext.Provider
-      value={{ resumes, loading, error, uploadProgress, uploadResume, generateSummary, setUploadProgress, clearError }}
+      value={{ resumes, loading, error, uploadProgress, uploadResume, uploadResumeUrl, fetchResumes, generateSummary, setUploadProgress, clearError }}
     >
       {children}
     </ResumesContext.Provider>

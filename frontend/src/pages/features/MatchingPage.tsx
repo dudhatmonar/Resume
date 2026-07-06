@@ -1,16 +1,19 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useJobs } from '../../context/JobsContext';
 import { useMatching, useATS } from '../../context/MatchingContext';
+import { useResumes } from '../../context/ResumesContext';
 import ErrorMessage from '../../components/shared/ErrorMessage';
 import ScoreBar from '../../components/shared/ScoreBar';
 import Toast from '../../components/shared/Toast';
+import CandidateProfileModal from '../../components/shared/CandidateProfileModal';
 import type { ExtractedData, MatchResult } from '../../types';
-import { API_BASE_URL } from '../../api/axios';
+import { API_BASE_URL, getResumeViewUrl } from '../../api/axios';
 
 export default function MatchingPage() {
   const { jobs, fetchJobs } = useJobs();
   const { matchResults, loading, error, matchCandidates, clearError } = useMatching();
   const { updateStatus } = useATS();
+  const { fetchResumes } = useResumes();
 
   // Selection States
   const [selectedJobId, setSelectedJobId] = useState('');
@@ -29,6 +32,9 @@ export default function MatchingPage() {
   const [expandedInsights, setExpandedInsights] = useState<Record<string, boolean>>({});
   const [compareCandidates, setCompareCandidates] = useState<string[]>([]);
   const [showComparisonModal, setShowComparisonModal] = useState(false);
+  const [showReportModal, setShowReportModal] = useState(false);
+  const [reportText, setReportText] = useState('');
+  const [profileCandidate, setProfileCandidate] = useState<any | null>(null);
 
   // Results Filtering States
   const [resultsSearchQuery, setResultsSearchQuery] = useState('');
@@ -61,7 +67,7 @@ export default function MatchingPage() {
         const weight = skillWeights[skillKey] ?? 3;
         totalWeight += weight;
 
-        const isMatched = result.matched_skills.some(
+        const isMatched = (result.matched_skills || []).some(
           (s) => s.toLowerCase() === skillKey
         );
         if (isMatched) {
@@ -99,8 +105,8 @@ export default function MatchingPage() {
       if (resultsSearchQuery.trim()) {
         const query = resultsSearchQuery.toLowerCase();
         const matchesName = result.candidate_name.toLowerCase().includes(query);
-        const matchesSkills = result.matched_skills.some(s => s.toLowerCase().includes(query)) ||
-          result.missing_skills.some(s => s.toLowerCase().includes(query));
+        const matchesSkills = (result.matched_skills || []).some(s => s.toLowerCase().includes(query)) ||
+          (result.missing_skills || []).some(s => s.toLowerCase().includes(query));
         if (!matchesName && !matchesSkills) return false;
       }
 
@@ -203,11 +209,10 @@ export default function MatchingPage() {
   useEffect(() => {
     fetchJobs();
 
-    // Load candidates from localStorage
-    const saved = localStorage.getItem('candidates');
-    if (saved) {
-      setAllCandidates(JSON.parse(saved));
-    }
+    // Fetch resumes from database to sync localStorage cache
+    fetchResumes().then((list) => {
+      setAllCandidates(list);
+    });
 
     // Check if a candidate was passed from ResumesPage
     const selected = sessionStorage.getItem('selectedCandidate');
@@ -472,50 +477,281 @@ export default function MatchingPage() {
     }
   };
 
-  // Export full PDF/Text Match Report to Clipboard with fallback copy
+  // Export full PDF/Text Match Report by opening the preview modal
   const handleExportReport = () => {
     if (weightedMatchResults.length === 0) return;
 
-    let reportText = `==================================================\n`;
-    reportText += `           AI CANDIDATE MATCHING REPORT\n`;
-    reportText += `==================================================\n`;
-    reportText += `Job Opening: ${selectedJob?.title || 'Unknown Role'}\n`;
-    reportText += `Job Location: ${selectedJob?.location || 'N/A'}\n`;
-    reportText += `Generated At: ${new Date().toLocaleDateString()}\n\n`;
-    reportText += `RANKED CANDIDATES:\n`;
+    let text = `==================================================\n`;
+    text += `           AI CANDIDATE MATCHING REPORT\n`;
+    text += `==================================================\n`;
+    text += `Job Opening: ${selectedJob?.title || 'Unknown Role'}\n`;
+    text += `Job Location: ${selectedJob?.location || 'N/A'}\n`;
+    text += `Generated At: ${new Date().toLocaleDateString()}\n\n`;
+    text += `RANKED CANDIDATES:\n`;
 
     weightedMatchResults.forEach((result, index) => {
       const status = getCandidateStatus(result.resume_id);
-      reportText += `--------------------------------------------------\n`;
-      reportText += `#${index + 1} Candidate: ${result.candidate_name}\n`;
-      reportText += `   Weighted Match Score: ${result.match_score}%\n`;
-      reportText += `   Hiring Status:        ${status}\n`;
-      reportText += `   Matched Skills:       ${result.matched_skills.join(', ') || 'None'}\n`;
-      reportText += `   Missing Skills:       ${result.missing_skills.join(', ') || 'None'}\n`;
+      text += `--------------------------------------------------\n`;
+      text += `#${index + 1} Candidate: ${result.candidate_name}\n`;
+      text += `   Weighted Match Score: ${result.match_score}%\n`;
+      text += `   Hiring Status:        ${status}\n`;
+      text += `   Matched Skills:       ${result.matched_skills.join(', ') || 'None'}\n`;
+      text += `   Missing Skills:       ${result.missing_skills.join(', ') || 'None'}\n`;
 
       const insights = generateAiInsights(result);
       if (insights.questions.length > 0) {
-        reportText += `   Suggested Probing Questions:\n`;
+        text += `   Suggested Probing Questions:\n`;
         insights.questions.forEach((q) => {
-          reportText += `     - ${q}\n`;
+          text += `     - ${q}\n`;
         });
       }
     });
-    reportText += `==================================================\n`;
+    text += `==================================================\n`;
 
-    if (navigator.clipboard && window.isSecureContext) {
-      navigator.clipboard.writeText(reportText)
-        .then(() => {
-          setToastMessage("Full Match Report copied to clipboard!");
-          setShowToast(true);
-        })
-        .catch((err) => {
-          console.error("Clipboard API failed, using fallback:", err);
-          fallbackCopyText(reportText, "Full Match Report copied to clipboard!");
-        });
+    setReportText(text);
+    setShowReportModal(true);
+  };
+
+  // Export full HTML report helper (used for printing PDF & downloading Word .doc)
+  const generateHtmlReport = () => {
+    const topCandidate = weightedMatchResults[0];
+    const dateStr = new Date().toLocaleDateString('en-US', {
+      weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'
+    });
+    
+    let candidateHeaders = '';
+    let scoreRow = '';
+    let skillsMatchedRow = '';
+    let skillsMissingRow = '';
+    let statusRow = '';
+    
+    weightedMatchResults.forEach(result => {
+      const status = getCandidateStatus(result.resume_id);
+      candidateHeaders += `<th style="text-align: center; padding: 12px; background: #4f46e5; color: white;">${result.candidate_name}</th>`;
+      scoreRow += `<td style="text-align: center; padding: 12px; font-weight: bold; font-size: 16px; color: #4f46e5;">${result.match_score}%</td>`;
+      statusRow += `<td style="text-align: center; padding: 12px;"><span style="display: inline-block; padding: 4px 8px; border-radius: 12px; font-size: 11px; font-weight: 700; background: #eff6ff; color: #1e40af;">${status}</span></td>`;
+      
+      const matchedBadges = result.matched_skills.map(s => 
+        `<span style="display: inline-block; margin: 2px; padding: 2px 6px; background: #e8f5e9; border: 1px solid #c8e6c9; color: #2e7d32; border-radius: 4px; font-size: 10px; font-weight: 600;">${s}</span>`
+      ).join('') || '<span style="color: #94a3b8; font-style: italic;">None</span>';
+      skillsMatchedRow += `<td style="padding: 12px; font-size: 11px;">${matchedBadges}</td>`;
+      
+      const missingBadges = result.missing_skills.map(s => 
+        `<span style="display: inline-block; margin: 2px; padding: 2px 6px; background: #ffebee; border: 1px solid #ffcdd2; color: #c2185b; border-radius: 4px; font-size: 10px; font-weight: 600;">${s}</span>`
+      ).join('') || '<span style="color: #2e7d32; font-weight: 600;">✓ Perfect Match</span>';
+      skillsMissingRow += `<td style="padding: 12px; font-size: 11px;">${missingBadges}</td>`;
+    });
+
+    let detailedCards = '';
+    weightedMatchResults.forEach((result, index) => {
+      const status = getCandidateStatus(result.resume_id);
+      const insights = generateAiInsights(result);
+      
+      detailedCards += `
+        <div style="background: white; border: 1px solid #e2e8f0; border-radius: 12px; padding: 20px; margin-bottom: 20px; box-shadow: 0 1px 3px rgba(0,0,0,0.02); page-break-inside: avoid;">
+          <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #f1f5f9; padding-bottom: 10px; margin-bottom: 15px;">
+            <h3 style="margin: 0; color: #0f172a;">#${index + 1} ${result.candidate_name}</h3>
+            <div style="display: flex; gap: 10px; align-items: center;">
+              <span style="font-size: 16px; font-weight: 800; color: #4f46e5;">Score: ${result.match_score}%</span>
+              <span style="padding: 4px 8px; background: #eff6ff; color: #1e40af; border-radius: 12px; font-size: 11px; font-weight: 700;">${status}</span>
+            </div>
+          </div>
+          
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin-bottom: 15px;">
+            <div>
+              <h4 style="margin: 0 0 6px 0; color: #475569; font-size: 12px; text-transform: uppercase;">Matched Skills</h4>
+              <div>${result.matched_skills.map(s => `<span style="display: inline-block; margin: 2px; padding: 2px 6px; background: #e8f5e9; border: 1px solid #c8e6c9; color: #2e7d32; border-radius: 4px; font-size: 11px; font-weight: 600;">${s}</span>`).join('') || 'None'}</div>
+            </div>
+            <div>
+              <h4 style="margin: 0 0 6px 0; color: #475569; font-size: 12px; text-transform: uppercase;">Missing Skills</h4>
+              <div>${result.missing_skills.map(s => `<span style="display: inline-block; margin: 2px; padding: 2px 6px; background: #ffebee; border: 1px solid #ffcdd2; color: #c2185b; border-radius: 4px; font-size: 11px; font-weight: 600;">${s}</span>`).join('') || '✓ None (Perfect Match)'}</div>
+            </div>
+          </div>
+
+          <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 15px; margin-bottom: 15px;">
+            <h4 style="margin: 0 0 8px 0; color: #0f172a; font-size: 13px;">💡 Recruiter Insights</h4>
+            <ul style="margin: 0; padding-left: 15px; font-size: 12px; color: #334155; line-height: 1.5;">
+              ${insights.insights.map(n => `<li style="margin-bottom: 4px;">${n}</li>`).join('')}
+            </ul>
+          </div>
+
+          <div>
+            <h4 style="margin: 0 0 8px 0; color: #0f172a; font-size: 13px;">❓ Recommended Interview Questions</h4>
+            <ol style="margin: 0; padding-left: 15px; font-size: 12px; color: #334155; line-height: 1.5;">
+              ${insights.questions.map(q => `<li style="margin-bottom: 4px;">${q}</li>`).join('')}
+            </ol>
+          </div>
+        </div>
+      `;
+    });
+
+    return `
+      <!DOCTYPE html>
+      <html>
+      <head>
+        <meta charset="utf-8">
+        <title>ATS Candidate Match Report - ${selectedJob?.title}</title>
+        <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=Outfit:wght@600;800&display=swap" rel="stylesheet">
+        <style>
+          body {
+            font-family: 'Inter', sans-serif;
+            color: #334155;
+            line-height: 1.6;
+            background: #f8fafc;
+            margin: 0;
+            padding: 40px;
+          }
+          h1, h2, h3, h4 {
+            font-family: 'Outfit', sans-serif;
+            margin-top: 0;
+          }
+          .container {
+            max-width: 900px;
+            margin: 0 auto;
+          }
+          .header {
+            background: white;
+            border: 1px solid #e2e8f0;
+            border-radius: 16px;
+            padding: 30px;
+            margin-bottom: 30px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.02);
+          }
+          .recommendation-banner {
+            background: #eff6ff;
+            border: 1px solid #bfdbfe;
+            border-radius: 12px;
+            padding: 20px;
+            margin-bottom: 30px;
+            display: flex;
+            align-items: center;
+            gap: 15px;
+          }
+          table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 35px;
+            background: white;
+            border-radius: 12px;
+            overflow: hidden;
+            border: 1px solid #e2e8f0;
+          }
+          th, td {
+            border: 1px solid #e2e8f0;
+            padding: 12px;
+            text-align: left;
+          }
+          @media print {
+            body {
+              background: white;
+              padding: 0;
+            }
+            .header, table, .recommendation-banner {
+              box-shadow: none !important;
+              border: 1px solid #cbd5e1 !important;
+            }
+            .no-print {
+              display: none !important;
+            }
+          }
+        </style>
+      </head>
+      <body>
+        <div class="container">
+          <div class="no-print" style="display: flex; justify-content: space-between; align-items: center; background: #0f172a; color: white; padding: 12px 24px; border-radius: 12px; margin-bottom: 25px; box-shadow: 0 10px 15px -3px rgba(0,0,0,0.1);">
+            <span style="font-size: 13px; font-weight: bold;">📄 Report Print & PDF Export Dashboard</span>
+            <button onclick="window.print()" style="padding: 8px 16px; background: #2563eb; color: white; border: none; border-radius: 6px; cursor: pointer; font-weight: bold; font-size: 12px;">🖨️ Print / Save as PDF</button>
+          </div>
+
+          <div class="header">
+            <div style="display: flex; justify-content: space-between; align-items: flex-start;">
+              <div>
+                <span style="font-size: 11px; font-weight: 800; text-transform: uppercase; color: #4f46e5; letter-spacing: 0.1em;">ATS Evaluation Report</span>
+                <h1 style="font-size: 28px; margin: 4px 0 8px 0; color: #0f172a;">${selectedJob?.title}</h1>
+                <p style="margin: 0; font-size: 14px; color: #64748b;">${selectedJob?.location} • Required Experience: ${selectedJob?.experience_required} years</p>
+              </div>
+              <div style="text-align: right;">
+                <div style="font-size: 12px; color: #94a3b8; font-weight: 600;">GENERATED ON</div>
+                <div style="font-size: 14px; font-weight: bold; color: #334155; margin-top: 4px;">${dateStr}</div>
+              </div>
+            </div>
+          </div>
+
+          ${topCandidate ? `
+            <div class="recommendation-banner">
+              <div style="font-size: 32px;">🏆</div>
+              <div>
+                <h3 style="margin: 0 0 4px 0; color: #1e3a8a; font-size: 16px;">Top Candidate Recommendation</h3>
+                <p style="margin: 0; color: #1e40af; font-size: 13.5px; line-height: 1.45;">
+                  Based on technical skill overlap and matching configurations, <strong>${topCandidate.candidate_name}</strong> is the highest-ranking applicant for the <strong>${selectedJob?.title}</strong> opening, scoring a matching rate of <strong>${topCandidate.match_score}%</strong>.
+                </p>
+              </div>
+            </div>
+          ` : ''}
+
+          <h2 style="font-size: 18px; color: #0f172a; margin-bottom: 12px; border-bottom: 2px solid #e2e8f0; padding-bottom: 6px;">📊 Candidate Side-by-Side Comparison Matrix</h2>
+          <table>
+            <thead>
+              <tr>
+                <th style="width: 150px; background: #f8fafc; font-weight: 700; color: #475569; padding: 12px;">Criteria</th>
+                ${candidateHeaders}
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td style="font-weight: 700; background: #f8fafc; color: #475569;">Match Score</td>
+                ${scoreRow}
+              </tr>
+              <tr>
+                <td style="font-weight: 700; background: #f8fafc; color: #475569;">Hiring Status</td>
+                ${statusRow}
+              </tr>
+              <tr>
+                <td style="font-weight: 700; background: #f8fafc; color: #475569;">Matched Core</td>
+                ${skillsMatchedRow}
+              </tr>
+              <tr>
+                <td style="font-weight: 700; background: #f8fafc; color: #475569;">Missing Stack</td>
+                ${skillsMissingRow}
+              </tr>
+            </tbody>
+          </table>
+
+          <h2 style="font-size: 18px; color: #0f172a; margin-top: 40px; margin-bottom: 15px; border-bottom: 2px solid #e2e8f0; padding-bottom: 6px;">👤 Detailed Candidate Evaluation Profiles</h2>
+          ${detailedCards}
+        </div>
+      </body>
+      </html>
+    `;
+  };
+
+  const handlePrintPdf = () => {
+    const htmlContent = generateHtmlReport();
+    const printWindow = window.open('', '_blank');
+    if (printWindow) {
+      printWindow.document.write(htmlContent);
+      printWindow.document.close();
+      printWindow.focus();
+      setTimeout(() => {
+        printWindow.print();
+      }, 500);
     } else {
-      fallbackCopyText(reportText, "Full Match Report copied to clipboard!");
+      setToastMessage("Pop-up blocker prevented printing. Please allow popups for this site.");
+      setShowToast(true);
     }
+  };
+
+  const handleDownloadDoc = () => {
+    const htmlContent = generateHtmlReport();
+    const file = new Blob(['\ufeff' + htmlContent], { type: 'application/msword;charset=utf-8' });
+    const element = document.createElement("a");
+    element.href = URL.createObjectURL(file);
+    element.download = `ATS_Match_Report_${(selectedJob?.title || 'Role').replace(/\s+/g, '_')}.doc`;
+    document.body.appendChild(element);
+    element.click();
+    document.body.removeChild(element);
+    setToastMessage("Report downloaded as Word Document (.doc)!");
+    setShowToast(true);
   };
 
   return (
@@ -761,6 +997,7 @@ export default function MatchingPage() {
               const insights = generateAiInsights(result);
               const isComparing = compareCandidates.includes(result.candidate_name);
               const isExpanded = expandedInsights[result.candidate_name];
+              const candidateRating = allCandidates.find(c => c.resume_id === result.resume_id)?.rating || 0;
 
               return (
                 <div
@@ -787,8 +1024,15 @@ export default function MatchingPage() {
                   {/* Header Row */}
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', paddingLeft: '6px' }}>
                     <div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        <h4 style={{ margin: 0, fontSize: '16px', fontWeight: '800', color: '#0f172a' }}>{result.candidate_name}</h4>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer' }} onClick={() => setProfileCandidate(allCandidates.find(c => c.resume_id === result.resume_id) || result)}>
+                        <h4 style={{ margin: 0, fontSize: '16px', fontWeight: '800', color: '#2563eb', textDecoration: 'underline', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          {result.candidate_name}
+                          {candidateRating > 0 && (
+                            <span style={{ color: '#eab308', fontSize: '12px' }}>
+                              {'★'.repeat(candidateRating)}
+                            </span>
+                          )}
+                        </h4>
                         <span style={{ fontSize: '10px', fontWeight: '700', padding: '2px 8px', borderRadius: '12px', ...badge.style }}>
                           {badge.text}
                         </span>
@@ -816,7 +1060,7 @@ export default function MatchingPage() {
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
                       {selectedJob?.required_skills.map((skill) => {
                         const skillKey = skill.toLowerCase();
-                        const isMatched = result.matched_skills.some(s => s.toLowerCase() === skillKey);
+                        const isMatched = (result.matched_skills || []).some(s => s.toLowerCase() === skillKey);
                         const weight = skillWeights[skillKey] ?? 3;
                         return (
                           <div
@@ -846,17 +1090,17 @@ export default function MatchingPage() {
                   {/* Dynamic Skill Details columns */}
                   <div className="form-grid-2col" style={{ paddingLeft: '6px' }}>
                     <div style={{ backgroundColor: '#fafafa', border: '1px solid #f0f0f0', borderRadius: '10px', padding: '12px' }}>
-                      <div style={{ fontSize: '11px', fontWeight: '700', color: '#16a34a', marginBottom: '6px', textTransform: 'uppercase' }}>Matched Core ({result.matched_skills.length})</div>
+                      <div style={{ fontSize: '11px', fontWeight: '700', color: '#16a34a', marginBottom: '6px', textTransform: 'uppercase' }}>Matched Core ({(result.matched_skills || []).length})</div>
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
-                        {result.matched_skills.map(s => <span key={s} style={{ fontSize: '10px', padding: '2px 6px', backgroundColor: '#e8f5e9', border: '1px solid #c8e6c9', color: '#2e7d32', borderRadius: '4px', fontWeight: '700' }}>{s}</span>)}
-                        {result.matched_skills.length === 0 && <span style={{ fontSize: '10px', color: '#94a3b8', fontStyle: 'italic' }}>None matched</span>}
+                        {(result.matched_skills || []).map(s => <span key={s} style={{ fontSize: '10px', padding: '2px 6px', backgroundColor: '#e8f5e9', border: '1px solid #c8e6c9', color: '#2e7d32', borderRadius: '4px', fontWeight: '700' }}>{s}</span>)}
+                        {(result.matched_skills || []).length === 0 && <span style={{ fontSize: '10px', color: '#94a3b8', fontStyle: 'italic' }}>None matched</span>}
                       </div>
                     </div>
                     <div style={{ backgroundColor: '#fafafa', border: '1px solid #f0f0f0', borderRadius: '10px', padding: '12px' }}>
-                      <div style={{ fontSize: '11px', fontWeight: '700', color: '#d32f2f', marginBottom: '6px', textTransform: 'uppercase' }}>Missing Skills ({result.missing_skills.length})</div>
+                      <div style={{ fontSize: '11px', fontWeight: '700', color: '#d32f2f', marginBottom: '6px', textTransform: 'uppercase' }}>Missing Skills ({(result.missing_skills || []).length})</div>
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
-                        {result.missing_skills.map(s => <span key={s} style={{ fontSize: '10px', padding: '2px 6px', backgroundColor: '#ffebee', border: '1px solid #ffcdd2', color: '#c2185b', borderRadius: '4px', fontWeight: '700' }}>{s}</span>)}
-                        {result.missing_skills.length === 0 && <span style={{ fontSize: '10px', color: '#2e7d32', fontWeight: '700' }}>✓ Perfect Match</span>}
+                        {(result.missing_skills || []).map(s => <span key={s} style={{ fontSize: '10px', padding: '2px 6px', backgroundColor: '#ffebee', border: '1px solid #ffcdd2', color: '#c2185b', borderRadius: '4px', fontWeight: '700' }}>{s}</span>)}
+                        {(result.missing_skills || []).length === 0 && <span style={{ fontSize: '10px', color: '#2e7d32', fontWeight: '700' }}>✓ Perfect Match</span>}
                       </div>
                     </div>
                   </div>
@@ -893,7 +1137,7 @@ export default function MatchingPage() {
                       <button
                         onClick={() => {
                           if (result.file_url) {
-                            window.open(`${API_BASE_URL}/uploads/${result.file_url}`, '_blank');
+                            window.open(getResumeViewUrl(result.file_url), '_blank');
                           } else {
                             alert('Resume file URL not found.');
                           }
@@ -1067,6 +1311,181 @@ export default function MatchingPage() {
         </div>
       )}
 
+      {/* Matching Report Preview Modal */}
+      {showReportModal && (
+        <div
+          onClick={() => setShowReportModal(false)}
+          style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(15, 23, 42, 0.65)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '20px', backdropFilter: 'blur(4px)' }}
+        >
+          <div
+            onClick={e => e.stopPropagation()}
+            style={{ backgroundColor: 'white', borderRadius: '16px', width: '95%', maxWidth: '1100px', maxHeight: '90vh', display: 'flex', flexDirection: 'column', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.1)', overflow: 'hidden' }}
+          >
+            {/* Header */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '16px 24px', borderBottom: '1px solid #e2e8f0' }}>
+              <h3 style={{ margin: 0, fontSize: '15px', fontWeight: '800', color: '#0f172a' }}>📋 Candidate Evaluation Report Preview</h3>
+              <button
+                onClick={() => setShowReportModal(false)}
+                style={{ background: 'transparent', border: 'none', fontSize: '18px', color: '#94a3b8', cursor: 'pointer', fontWeight: '700' }}
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* Scrollable Beautiful Content Preview */}
+            <div style={{ padding: '24px', overflowY: 'auto', flex: 1, backgroundColor: '#f8fafc', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+              
+              {/* Job Summary Banner */}
+              <div style={{ backgroundColor: 'white', border: '1px solid #cbd5e1', borderRadius: '12px', padding: '15px' }}>
+                <span style={{ fontSize: '10px', fontWeight: '800', color: '#4f46e5', textTransform: 'uppercase', letterSpacing: '0.05em' }}>ATS Job Evaluation Report</span>
+                <h4 style={{ margin: '4px 0 2px 0', fontSize: '16px', fontWeight: '800', color: '#0f172a' }}>{selectedJob?.title}</h4>
+                <p style={{ margin: 0, fontSize: '11.5px', color: '#64748b' }}>{selectedJob?.location} • Required Experience: {selectedJob?.experience_required} years</p>
+              </div>
+
+              {/* Recommendation Winner Banner (Who is Best) */}
+              {weightedMatchResults[0] && (
+                <div style={{ backgroundColor: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '12px', padding: '15px', display: 'flex', gap: '12px', alignItems: 'center' }}>
+                  <span style={{ fontSize: '28px' }}>🏆</span>
+                  <div style={{ flex: 1 }}>
+                    <div style={{ fontSize: '12px', fontWeight: '800', color: '#1e3a8a', marginBottom: '2px' }}>Top Candidate Recommendation</div>
+                    <p style={{ margin: 0, fontSize: '11.5px', color: '#1e40af', lineHeight: '1.45' }}>
+                      <strong>{weightedMatchResults[0].candidate_name}</strong> is the highest ranking candidate for this role, with an outstanding match score of <strong>{weightedMatchResults[0].match_score}%</strong>.
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {/* Full Comparison Matrix Table */}
+              <div style={{ backgroundColor: 'white', border: '1px solid #cbd5e1', borderRadius: '12px', padding: '15px', overflowX: 'auto' }}>
+                <h4 style={{ margin: '0 0 10px 0', fontSize: '12px', fontWeight: '800', color: '#334155', textTransform: 'uppercase' }}>📊 Candidate Comparison Matrix</h4>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px', textAlign: 'left', minWidth: '550px' }}>
+                  <thead>
+                    <tr style={{ borderBottom: '2px solid #e2e8f0', backgroundColor: '#f8fafc' }}>
+                      <th style={{ padding: '10px', color: '#475569', fontWeight: '700', width: '120px' }}>Criteria</th>
+                      {weightedMatchResults.map(cand => (
+                        <th key={cand.candidate_name} style={{ padding: '10px', color: '#0f172a', fontWeight: '800', textAlign: 'center', backgroundColor: '#eff6ff' }}>
+                          {cand.candidate_name}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {/* Score Row */}
+                    <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
+                      <td style={{ padding: '10px', fontWeight: '700', color: '#475569', backgroundColor: '#f8fafc' }}>Match Score</td>
+                      {weightedMatchResults.map(cand => (
+                        <td key={cand.candidate_name} style={{ padding: '10px', textAlign: 'center', fontWeight: '800', color: '#2563eb', fontSize: '13px' }}>
+                          {cand.match_score}%
+                        </td>
+                      ))}
+                    </tr>
+                    
+                    {/* Status Row */}
+                    <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
+                      <td style={{ padding: '10px', fontWeight: '700', color: '#475569', backgroundColor: '#f8fafc' }}>Hiring Status</td>
+                      {weightedMatchResults.map(cand => (
+                        <td key={cand.candidate_name} style={{ padding: '10px', textAlign: 'center' }}>
+                          <span style={{ display: 'inline-block', padding: '2px 6px', borderRadius: '10px', fontSize: '9px', fontWeight: '700', backgroundColor: '#eff6ff', color: '#1e40af' }}>
+                            {getCandidateStatus(cand.resume_id)}
+                          </span>
+                        </td>
+                      ))}
+                    </tr>
+
+                    {/* Matched Core Row */}
+                    <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
+                      <td style={{ padding: '10px', fontWeight: '700', color: '#475569', backgroundColor: '#f8fafc' }}>Matched Skills</td>
+                      {weightedMatchResults.map(cand => (
+                        <td key={cand.candidate_name} style={{ padding: '10px' }}>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '3px', justifyContent: 'center' }}>
+                            {cand.matched_skills.map(s => (
+                              <span key={s} style={{ padding: '1px 4px', background: '#e8f5e9', border: '1px solid #c8e6c9', color: '#2e7d32', borderRadius: '3px', fontSize: '9px', fontWeight: '600' }}>
+                                {s}
+                              </span>
+                            ))}
+                            {cand.matched_skills.length === 0 && <span style={{ color: '#94a3b8', fontStyle: 'italic' }}>None</span>}
+                          </div>
+                        </td>
+                      ))}
+                    </tr>
+
+                    {/* Missing Stack Row */}
+                    <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
+                      <td style={{ padding: '10px', fontWeight: '700', color: '#475569', backgroundColor: '#f8fafc' }}>Missing Stack</td>
+                      {weightedMatchResults.map(cand => (
+                        <td key={cand.candidate_name} style={{ padding: '10px' }}>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '3px', justifyContent: 'center' }}>
+                            {cand.missing_skills.map(s => (
+                              <span key={s} style={{ padding: '1px 4px', background: '#ffebee', border: '1px solid #ffcdd2', color: '#c2185b', borderRadius: '3px', fontSize: '9px', fontWeight: '600' }}>
+                                {s}
+                              </span>
+                            ))}
+                            {cand.missing_skills.length === 0 && <span style={{ color: '#2e7d32', fontWeight: '700' }}>✓ Perfect Match</span>}
+                          </div>
+                        </td>
+                      ))}
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+
+
+            </div>
+
+            {/* Actions Bar */}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '16px 24px', borderTop: '1px solid #e2e8f0', gap: '10px' }}>
+              <button
+                onClick={() => {
+                  if (navigator.clipboard && window.isSecureContext) {
+                    navigator.clipboard.writeText(reportText)
+                      .then(() => {
+                        setToastMessage("Plain text report copied!");
+                        setShowToast(true);
+                      })
+                      .catch(() => {
+                        fallbackCopyText(reportText, "Plain text report copied!");
+                      });
+                  } else {
+                    fallbackCopyText(reportText, "Plain text report copied!");
+                  }
+                }}
+                style={{ padding: '8px 16px', fontSize: '12px', border: '1px solid #cbd5e1', backgroundColor: 'white', color: '#475569', borderRadius: '6px', cursor: 'pointer', fontWeight: '700' }}
+              >
+                📋 Copy Plain Text
+              </button>
+
+              <button
+                onClick={handleDownloadDoc}
+                style={{ padding: '8px 16px', fontSize: '12px', border: '1px solid #cbd5e1', backgroundColor: '#eff6ff', color: '#1e40af', borderRadius: '6px', cursor: 'pointer', fontWeight: '700' }}
+              >
+                📝 Download Word (.doc)
+              </button>
+
+              <button
+                onClick={handlePrintPdf}
+                style={{ padding: '8px 16px', fontSize: '12px', border: 'none', backgroundColor: '#4f46e5', color: 'white', borderRadius: '6px', cursor: 'pointer', fontWeight: '700', boxShadow: '0 2px 4px rgba(79,70,229,0.15)' }}
+              >
+                📄 Print / Save as PDF
+              </button>
+
+              <button
+                onClick={() => setShowReportModal(false)}
+                style={{ padding: '8px 16px', fontSize: '12px', border: '1px solid #cbd5e1', backgroundColor: '#f1f5f9', color: '#475569', borderRadius: '6px', cursor: 'pointer', fontWeight: '700' }}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <CandidateProfileModal
+        isOpen={!!profileCandidate}
+        onClose={() => setProfileCandidate(null)}
+        candidate={profileCandidate}
+      />
+ 
       {showToast && <Toast message={toastMessage} type="success" onClose={() => setShowToast(false)} />}
     </div>
   );
