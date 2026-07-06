@@ -56,6 +56,7 @@ export interface ExtractedData {
   extracted_text?: string;
   ai_summary?: string;
   file_url?: string;
+  rating?: number;
 }
 
 // Matching Types

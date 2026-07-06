@@ -6,7 +6,7 @@ import ScoreBar from '../../components/shared/ScoreBar';
 import Toast from '../../components/shared/Toast';
 import CandidateProfileModal from '../../components/shared/CandidateProfileModal';
 import type { ExtractedData } from '../../types';
-import api, { API_BASE_URL, getResumeViewUrl } from '../../api/axios';
+import api, { getResumeViewUrl } from '../../api/axios';
 
 interface RankedCandidate {
   resume_id?: string;

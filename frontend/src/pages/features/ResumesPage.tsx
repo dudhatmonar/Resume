@@ -739,7 +739,7 @@ export default function ResumesPage() {
                         <div style={{ cursor: 'pointer' }} onClick={() => setSelectedProfileCandidate(candidate)}>
                           <h4 style={{ margin: 0, fontSize: '15px', fontWeight: '800', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '6px' }}>
                             <span style={{ textDecoration: 'underline', color: '#2563eb' }}>{candidate.candidate_name}</span>
-                            {candidate.rating > 0 && (
+                            {candidate.rating !== undefined && candidate.rating > 0 && (
                               <span style={{ color: '#eab308', fontSize: '12px' }}>
                                 {'★'.repeat(candidate.rating)}
                               </span>

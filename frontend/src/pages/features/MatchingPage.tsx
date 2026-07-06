@@ -7,7 +7,7 @@ import ScoreBar from '../../components/shared/ScoreBar';
 import Toast from '../../components/shared/Toast';
 import CandidateProfileModal from '../../components/shared/CandidateProfileModal';
 import type { ExtractedData, MatchResult } from '../../types';
-import { API_BASE_URL, getResumeViewUrl } from '../../api/axios';
+import { getResumeViewUrl } from '../../api/axios';
 
 export default function MatchingPage() {
   const { jobs, fetchJobs } = useJobs();

@@ -4,7 +4,7 @@ def extract_candidate_experience(text):
     """
     Heuristically extracts years of experience from resume text using regex.
     """
-    if not text:
+    if not text or not isinstance(text, str):
         return 0
         
     # Standard patterns: e.g. "5+ years", "3 years of experience", "10 yrs"
@@ -17,12 +17,15 @@ def extract_candidate_experience(text):
     
     # Scan line by line or search the entire text
     for pattern in patterns:
-        matches = re.findall(pattern, text, re.IGNORECASE)
-        for m in matches:
-            try:
-                found_years.append(int(m))
-            except ValueError:
-                pass
+        try:
+            matches = re.findall(pattern, text, re.IGNORECASE)
+            for m in matches:
+                try:
+                    found_years.append(int(m))
+                except ValueError:
+                    pass
+        except Exception:
+            pass
                 
     if found_years:
         max_years = max(found_years)
@@ -35,7 +38,7 @@ def check_section_completeness(text):
     """
     Scores section completeness out of 100 based on presence of key headings/terms.
     """
-    if not text:
+    if not text or not isinstance(text, str):
         return 0
         
     score = 0
@@ -68,17 +71,47 @@ def calculate_match_score(
     phone=None,
     job_experience=0
 ):
+    # Normalize job_skills and candidate_skills
+    if job_skills is None:
+        job_skills = []
+    elif isinstance(job_skills, str):
+        if job_skills.startswith('[') and job_skills.endswith(']'):
+            try:
+                import json
+                job_skills = json.loads(job_skills)
+            except:
+                job_skills = [s.strip() for s in job_skills[1:-1].split(',') if s.strip()]
+        else:
+            job_skills = [s.strip() for s in job_skills.split(',') if s.strip()]
+            
+    if candidate_skills is None:
+        candidate_skills = []
+    elif isinstance(candidate_skills, str):
+        if candidate_skills.startswith('[') and candidate_skills.endswith(']'):
+            try:
+                import json
+                candidate_skills = json.loads(candidate_skills)
+            except:
+                candidate_skills = [s.strip() for s in candidate_skills[1:-1].split(',') if s.strip()]
+        else:
+            candidate_skills = [s.strip() for s in candidate_skills.split(',') if s.strip()]
+
+    if not hasattr(job_skills, '__iter__'):
+        job_skills = []
+    if not hasattr(candidate_skills, '__iter__'):
+        candidate_skills = []
+
     # 1. Skill Score (40% weight)
     matched = []
     missing = []
     
-    candidate_skills_clean = [s.strip().lower() for s in candidate_skills if s]
+    candidate_skills_clean = [str(s).strip().lower() for s in candidate_skills if s is not None]
     candidate_skills_no_space = [re.sub(r'\s+', '', s) for s in candidate_skills_clean]
     
     for req_skill in job_skills:
-        if not req_skill:
+        if req_skill is None:
             continue
-        req_lower = req_skill.strip().lower()
+        req_lower = str(req_skill).strip().lower()
         req_no_space = re.sub(r'\s+', '', req_lower)
         
         found = False
@@ -110,10 +143,16 @@ def calculate_match_score(
         
     # 2. Experience Score (30% weight)
     candidate_exp = extract_candidate_experience(candidate_text)
-    if job_experience <= 0:
-        experience_score = 100
+    
+    try:
+        job_exp_val = float(job_experience) if job_experience is not None else 0.0
+    except (ValueError, TypeError):
+        job_exp_val = 0.0
+        
+    if job_exp_val <= 0:
+        experience_score = 100.0
     else:
-        experience_score = min(100.0, (candidate_exp / job_experience) * 100)
+        experience_score = min(100.0, (candidate_exp / job_exp_val) * 100)
         
     # 3. Formatting/Parseability Score (20% weight)
     formatting_score = 0
