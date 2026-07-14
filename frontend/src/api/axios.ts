@@ -1,7 +1,7 @@
 import axios from "axios";
 
 let envApiUrl = import.meta.env.VITE_API_URL;
-if (envApiUrl && envApiUrl.startsWith('https://skillful-fascination-production.up.railway.app')) {
+if (envApiUrl && envApiUrl.includes('skillful-fascination-production.up.railway.app')) {
   envApiUrl = envApiUrl.replace('http://', 'https://');
 }
 
