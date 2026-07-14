@@ -1,6 +1,11 @@
 import axios from "axios";
 
-export const API_BASE_URL = import.meta.env.VITE_API_URL || 
+let envApiUrl = import.meta.env.VITE_API_URL;
+if (envApiUrl && envApiUrl.startsWith('http://skillful-fascination-production.up.railway.app')) {
+  envApiUrl = envApiUrl.replace('http://', 'https://');
+}
+
+export const API_BASE_URL = envApiUrl || 
   (import.meta.env.PROD 
     ? "https://skillful-fascination-production.up.railway.app" 
     : "http://127.0.0.1:8000");

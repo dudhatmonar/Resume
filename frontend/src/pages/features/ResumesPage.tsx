@@ -447,7 +447,7 @@ export default function ResumesPage() {
 
       const storageKey = `pipeline_${user.email}_${jobId}`;
       const savedPipeline = localStorage.getItem(storageKey);
-      let pipeline = savedPipeline ? JSON.parse(savedPipeline) : {
+      const pipeline = savedPipeline ? JSON.parse(savedPipeline) : {
         Applied: [], Screening: [], Shortlisted: [], Interview: [], Selected: [], Rejected: []
       };
 

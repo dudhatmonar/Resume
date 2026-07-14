@@ -174,7 +174,7 @@ export default function MatchingPage() {
       if (user?.email && selectedJobId) {
         const storageKey = `pipeline_${user.email}_${selectedJobId}`;
         const savedPipeline = localStorage.getItem(storageKey);
-        let pipeline = savedPipeline ? JSON.parse(savedPipeline) : {
+        const pipeline = savedPipeline ? JSON.parse(savedPipeline) : {
           Applied: [], Screening: [], Shortlisted: [], Interview: [], Selected: [], Rejected: []
         };
 

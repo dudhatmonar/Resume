@@ -92,7 +92,7 @@ export default function AnalyticsPage() {
     const required = job.required_skills || [];
     const missingCounts: Record<string, number> = {};
     
-    let pipelineKeys = Object.keys(localStorage).filter(k => k === `pipeline_${user?.email}_${selectedJobId}`);
+    const pipelineKeys = Object.keys(localStorage).filter(k => k === `pipeline_${user?.email}_${selectedJobId}`);
     let appliedCandidates: any[] = [];
     if (pipelineKeys.length > 0) {
       try {
